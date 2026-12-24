@@ -59,7 +59,10 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           uv run --no-project python scripts/release_notes.py top > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" dist/* --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
+          # The installer installs its own release: stamp the version into it and attach it.
+          sed "s/__VERSION__/$VERSION/" scripts/install.ps1 > "$RUNNER_TEMP/install.ps1"
+          grep -q "'$VERSION'" "$RUNNER_TEMP/install.ps1"
+          gh release create "v$VERSION" dist/* "$RUNNER_TEMP/install.ps1" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
 
       - name: Bump main to the next dev version
         if: inputs.next_dev_version != 'none'

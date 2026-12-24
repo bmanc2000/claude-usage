@@ -39,6 +39,7 @@ dev = [
 # These will be available as CLI tools once the package is installed
 # using `pip install ...` or `uv tool install ...`
 claude-usage-statusline = "claude_usage.cli_tools.statusline:main"
+claude-usage-setup = "claude_usage.cli_tools.setup:main"
 
 [project.gui-scripts]
 # Started by pythonw on Windows: no console window.

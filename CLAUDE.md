@@ -19,8 +19,9 @@ must load when PySide6 doesn't.
 
 - `%LOCALAPPDATA%\claude-usage\` — `usage.db` (SQLite, WAL), `config.toml`, `widget.log`, `state.json`.
   Tests redirect it with `CLAUDE_USAGE_HOME`.
-- Claude Code's folder `~\.claude\` (or `CLAUDE_CONFIG_DIR`) is only ever read. Tests redirect it with
-  `CLAUDE_CONFIG_DIR`.
+- Claude Code's folder `~\.claude\` (or `CLAUDE_CONFIG_DIR`) is only ever read, with one exception:
+  `claude-usage-setup` (`cli_tools/setup.py`) sets or removes the `statusLine` key in `settings.json`, never replacing
+  someone else's status line, after keeping a backup. Tests redirect the folder with `CLAUDE_CONFIG_DIR`.
 - The OAuth access token in `~\.claude\.credentials.json` is read only by `limits_api.py`, sent only to
   `api.anthropic.com`, and never logged, printed, or put in an exception message.
 
@@ -73,6 +74,11 @@ must load when PySide6 doesn't.
   constantly.
 - `load_config` appends settings missing from an existing `config.toml`, with their help comments, so users see options
   added in newer versions. It never rewrites lines that are there, and leaves a file it can't parse alone.
+
+- `scripts/install.ps1` has no global `$ErrorActionPreference = 'Stop'`: in Windows PowerShell 5.1 that turns any
+  stderr line from a native program (uv prints progress there) into a fatal error. It checks `$LASTEXITCODE` instead.
+  It runs inside `& { ... }` because `irm ... | iex` runs in the caller's scope. `__VERSION__` is filled in by the
+  Release workflow, which attaches the result to the release.
 
 ## Backup endpoint, verified 2026-12-23
 

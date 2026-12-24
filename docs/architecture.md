@@ -196,10 +196,19 @@ Ingestion runs on a worker thread (`QThreadPool`) so the UI never blocks. Its ow
 - Both apply when `config.toml` is saved: `cli_tools.widget.ConfigWatcher` watches the file and its folder, reloads
   after a short delay, and calls `UsageWidget.set_appearance`. Other settings still need a restart.
 
+## Installer
+
+- `scripts/install.ps1` is the one-line installer (`irm …/releases/latest/download/install.ps1 | iex`). It installs uv
+  if missing, closes a running widget, runs `uv tool install --reinstall --python 3.14 <release wheel>`, then
+  `claude-usage-setup --autostart --statusline`, and starts the widget. Running it again updates.
+- `claude-usage-setup` (`cli_tools/setup.py`, Qt-free) turns on Start at login, sets Claude Code's status line only when
+  none is set (backup `settings.json.bak-claude-usage`, written through a temporary file), and with `--uninstall` closes
+  the widget and undoes both.
+
 ## CI and releases
 
 - `.github/workflows/lint-test-build.yml` runs on `windows-latest` (the app is Windows-only) for pull requests, pushes to `main` and by hand: `actions/checkout`, `astral-sh/setup-uv`, `arduino/setup-task`, then `task build` (which runs lint and test first), with `QT_QPA_PLATFORM=offscreen`.
-- `.github/workflows/release.yml` runs by hand on `main` only. It refuses a dev version, runs `task build`, then creates the tag `v<version>` on the commit it built and a GitHub Release with `dist/*` attached and the top section of `RELEASE_NOTES.md` as notes, then bumps `main` to the next dev version (input `next_dev_version`: patch by default, minor, major or none) and pushes that commit as `github-actions[bot]`. `task gh:release` starts it. `scripts/release_notes.py` keeps `RELEASE_NOTES.md` in step: `task bump-version:dev-to-prod` retitles its top section, `task bump-version:prod-to-dev` adds a new one.
+- `.github/workflows/release.yml` runs by hand on `main` only. It refuses a dev version, runs `task build`, then creates the tag `v<version>` on the commit it built and a GitHub Release with `dist/*` attached and the top section of `RELEASE_NOTES.md` as notes, attaches `scripts/install.ps1` with the version filled in, then bumps `main` to the next dev version (input `next_dev_version`: patch by default, minor, major or none) and pushes that commit as `github-actions[bot]`. `task gh:release` starts it. `scripts/release_notes.py` keeps `RELEASE_NOTES.md` in step: `task bump-version:dev-to-prod` retitles its top section, `task bump-version:prod-to-dev` adds a new one.
 - Dependabot updates the actions and the uv lock weekly.
 
 ## Fragility summary

@@ -13,37 +13,45 @@ limits include all your usage, because the server reports them.
 
 ### Install
 
-You need:
+You need Windows 10 or 11 and [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), signed in with a
+Claude Pro, Max, or Team plan. The widget reads Claude Code's files in `%USERPROFILE%\.claude\` (or
+`CLAUDE_CONFIG_DIR`).
 
-- Windows 10 or 11.
-- [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), signed in with a Claude Pro, Max, or Team plan.
-  The widget reads Claude Code's files in `%USERPROFILE%\.claude\` (or `CLAUDE_CONFIG_DIR`).
-- [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs Python 3.14 by itself.
+In PowerShell, run:
 
-Install the wheel from the [latest release](https://github.com/bmanc2000/claude-usage/releases/latest) (replace
-`1.0.0` with the release you want):
-
-```bash
-uv tool install --python 3.14 https://github.com/bmanc2000/claude-usage/releases/download/v1.0.0/claude_usage-1.0.0-py3-none-any.whl
+```powershell
+irm https://github.com/bmanc2000/claude-usage/releases/latest/download/install.ps1 | iex
 ```
 
-This installs two commands: `claude-usage` (the widget) and `claude-usage-statusline`. If uv warns that its tool folder
-is not on your `PATH`, run `uv tool update-shell` and open a new terminal. Start the widget with `claude-usage`, then
-right-click its tray icon and check **Start at login** so it starts with Windows.
+The [installer](scripts/install.ps1) installs or updates the widget for your Windows user:
 
-To install the latest code from `main` instead, you also need [Git for Windows](https://git-scm.com/download/win)
-(uv runs `git` to fetch the repo):
+1. If [uv](https://docs.astral.sh/uv/) is missing, it installs it with Astral's official installer (from astral.sh).
+   uv then downloads Python 3.14 if needed.
+2. It closes a running widget, then installs the release's wheel with `uv tool install`.
+3. It turns on **Start at login**, and sets Claude Code's status line to `claude-usage-statusline` if you have no status
+   line yet (a copy of `settings.json` is kept as `settings.json.bak-claude-usage`). If you already have one, it is
+   left alone and the installer tells you how to switch.
+4. It starts the widget; look for it in the tray.
 
-```bash
+**To update**, run the same command again. It always installs the newest release, and Start at login and your settings
+carry over.
+
+This installs three commands: `claude-usage` (the widget), `claude-usage-statusline`, and `claude-usage-setup`
+(`--autostart`, `--statusline`, `--uninstall`; the installer runs it for you).
+
+Other ways to install, if you already have uv:
+
+```powershell
+# A specific release (replace 1.0.3 with the version you want)
+uv tool install --python 3.14 https://github.com/bmanc2000/claude-usage/releases/download/v1.0.3/claude_usage-1.0.3-py3-none-any.whl
+# The latest code from main (also needs Git for Windows: https://git-scm.com/download/win)
 uv tool install --python 3.14 git+https://github.com/bmanc2000/claude-usage
 ```
 
-Or, from a clone of this repo (with [Task](https://taskfile.dev/) installed), run `task install`, or `task run` to run
-the widget straight from the repo.
-
-To update, quit the widget first (tray menu, Quit), because Windows locks `claude-usage.exe` while it runs, then run the
-install command again with `--reinstall` added (or `task install` again from the clone). The Start at login shortcut
-keeps working after an update.
+Then run `claude-usage-setup --autostart --statusline` and start `claude-usage`. From a clone of this repo (with
+[Task](https://taskfile.dev/) installed), `task install` installs the commands and `task run` runs the widget straight
+from the repo. With these, quit the widget (tray menu, Quit) before updating, because Windows locks
+`claude-usage.exe` while it runs, and add `--reinstall` to the install command.
 
 ### Set up the status line
 
@@ -151,12 +159,14 @@ For a frosted-glass look, try `opacity = 0.6` with `blur = true`; for a plain se
 
 ### Uninstall
 
-1. Turn off Start at login in the tray menu (or delete `Claude usage.lnk` from the Startup folder, `shell:startup`),
-   then choose Quit.
-2. Remove the `statusLine` entry from `~/.claude/settings.json`, or restore the previous one from your backup
-   (`~/.claude/settings.json.bak-claude-usage`).
-3. Run `uv tool uninstall claude-usage`.
-4. Delete `%LOCALAPPDATA%\claude-usage\` if you do not want to keep your history.
+```powershell
+claude-usage-setup --uninstall
+uv tool uninstall claude-usage
+```
+
+The first command closes the widget, turns off Start at login, and removes the status line entry if it is
+`claude-usage-statusline` (your backup stays in `~/.claude/settings.json.bak-claude-usage`). Delete
+`%LOCALAPPDATA%\claude-usage\` too if you do not want to keep your history.
 
 ## Developing in This Repo
 

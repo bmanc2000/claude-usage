@@ -501,3 +501,11 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 4: Live reload**: `ConfigWatcher` applies `opacity`/`blur` on save and ignores other files in the folder.
 - [x] **Step 5: Docs**: README settings table, architecture, CLAUDE.md, release notes.
 - [x] **Step 6: Review and release**: review found keys appended inside a trailing `[table]` (now inserted before it), `nan` opacity, non-UTF-8 files and typo saves resetting the look; all fixed with tests. Released 1.0.2 and reinstalled locally.
+
+### Task 18 (added 2026-12-24, user request): One-line installer
+
+- [x] **Step 1: `claude-usage-setup`** (`--autostart`, `--statusline` only when none is set, with a backup; `--uninstall`), Qt-free, with tests on temporary folders.
+- [x] **Step 2: `scripts/install.ps1`**: installs uv if missing, closes a running widget, installs the release wheel, runs the setup, starts the widget; parses in Windows PowerShell 5.1 (test). A local end-to-end run caught that a global `Stop` preference makes uv's stderr fatal in PowerShell 5.1; fixed.
+- [x] **Step 3: Release workflow** stamps the version into `install.ps1` and attaches it.
+- [x] **Step 4: Docs**: README install, update and uninstall; architecture; CLAUDE.md; release notes.
+- [ ] **Step 5: Release 1.0.3** and run the real one-liner on this machine.

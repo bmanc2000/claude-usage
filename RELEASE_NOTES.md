@@ -1,5 +1,11 @@
 # 1.0.3-dev0
 
+## Added
+- One-line installer: `irm https://github.com/bmanc2000/claude-usage/releases/latest/download/install.ps1 | iex`
+  installs uv if needed, installs or updates the widget, turns on Start at login, sets the Claude Code status line if
+  none is set, and starts the widget. Run it again to update.
+- `claude-usage-setup` command: `--autostart`, `--statusline`, and `--uninstall`
+
 # 1.0.2
 
 ## Added
