@@ -207,7 +207,7 @@ Ingestion runs on a worker thread (`QThreadPool`) so the UI never blocks. Its ow
 
 ## CI and releases
 
-- `.github/workflows/lint-test-build.yml` runs on `windows-latest` (the app is Windows-only) for pull requests, pushes to `main` and by hand: `actions/checkout`, `astral-sh/setup-uv`, `arduino/setup-task`, then `task build` (which runs lint and test first), with `QT_QPA_PLATFORM=offscreen`.
+- `.github/workflows/lint-test-build.yml` runs on `windows-latest` (the app is Windows-only) for pull requests, pushes to `main` and by hand: `actions/checkout`, `astral-sh/setup-uv`, Task installed with `uv tool install go-task-bin`, then `task build` (which runs lint and test first), with `QT_QPA_PLATFORM=offscreen`.
 - `.github/workflows/release.yml` runs by hand on `main` only. It refuses a dev version, runs `task build`, then creates the tag `v<version>` on the commit it built and a GitHub Release with `dist/*` attached and the top section of `RELEASE_NOTES.md` as notes, attaches `scripts/install.ps1` with the version filled in, then bumps `main` to the next dev version (input `next_dev_version`: patch by default, minor, major or none) and pushes that commit as `github-actions[bot]`. `task gh:release` starts it. `scripts/release_notes.py` keeps `RELEASE_NOTES.md` in step: `task bump-version:dev-to-prod` retitles its top section, `task bump-version:prod-to-dev` adds a new one.
 - Dependabot updates the actions and the uv lock weekly.
 

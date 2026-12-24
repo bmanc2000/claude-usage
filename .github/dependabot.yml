@@ -8,13 +8,11 @@ updates:
     allow:
       - dependency-name: "actions/*"
       - dependency-name: "astral-sh/*"
-      - dependency-name: "arduino/*"
     groups:
       gh-actions:
         patterns:
           - "actions/*"
           - "astral-sh/*"
-          - "arduino/*"
 
   - package-ecosystem: uv
     directory: "/"

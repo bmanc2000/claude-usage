@@ -509,3 +509,11 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 3: Release workflow** stamps the version into `install.ps1` and attaches it.
 - [x] **Step 4: Docs**: README install, update and uninstall; architecture; CLAUDE.md; release notes.
 - [x] **Step 5: Release 1.0.3** and run the real one-liner on this machine.
+
+### Task 19 (added 2026-12-24, user request): No Arduino-published action in CI
+
+- [x] **Step 1:** Install Task in both workflows with `uv tool install go-task-bin` (added to `GITHUB_PATH`) instead of `arduino/setup-task`; Dependabot no longer tracks `arduino/*`; architecture doc updated. Verified by a green Lint-Test-Build run.
+
+### Later (not scheduled)
+
+- [ ] **Update available note**: the widget checks the latest GitHub release now and then and, when it is newer than the installed version, says so in the footer with the one-line update command. No automatic install. (User asked to keep this for later, 2026-12-24.)

@@ -33,9 +33,11 @@ jobs:
         uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install Task
-        uses: arduino/setup-task@v3.0.0
-        with:
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
+        # Task (taskfile.dev) from PyPI as a uv tool, the same way as on a developer's machine.
+        shell: bash
+        run: |
+          uv tool install go-task-bin
+          uv tool dir --bin >> "$GITHUB_PATH"
 
       - name: Read the version
         id: version
