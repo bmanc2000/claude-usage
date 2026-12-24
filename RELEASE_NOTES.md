@@ -1,4 +1,4 @@
-# 1.0.2-dev0
+# 1.0.2
 
 ## Added
 - `opacity` setting (0.1–1.0) for a see-through background; text, bars and the chart stay solid

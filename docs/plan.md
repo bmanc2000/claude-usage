@@ -500,4 +500,4 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 3: Blur**: `claude_usage/winblur.py` (Qt-free, `SetWindowCompositionAttribute` blur-behind, rounded corners on Windows 11); checked on a real window.
 - [x] **Step 4: Live reload**: `ConfigWatcher` applies `opacity`/`blur` on save and ignores other files in the folder.
 - [x] **Step 5: Docs**: README settings table, architecture, CLAUDE.md, release notes.
-- [ ] **Step 6: Release 1.0.2** and reinstall locally.
+- [x] **Step 6: Review and release**: review found keys appended inside a trailing `[table]` (now inserted before it), `nan` opacity, non-UTF-8 files and typo saves resetting the look; all fixed with tests. Released 1.0.2 and reinstalled locally.
