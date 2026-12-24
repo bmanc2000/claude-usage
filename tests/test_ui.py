@@ -802,8 +802,19 @@ def test_config_watcher_reports_saved_appearance(qtbot, tmp_home):
     replacement = path.with_suffix(".tmp")
     replacement.write_text(path.read_text(encoding="utf-8").replace("blur = false", "blur = true"), encoding="utf-8")
     with qtbot.waitSignal(watcher.changed, timeout=3000) as blocker:
-        replacement.replace(path)
+        _replace_with_retry(replacement, path)
     assert blocker.args[0].blur is True
+
+
+def _replace_with_retry(src, dst):
+    """Rename over a file the way editors do: retry while Windows briefly holds it (antivirus, a reader)."""
+    for _ in range(20):
+        try:
+            src.replace(dst)
+            return
+        except PermissionError:
+            time.sleep(0.05)
+    src.replace(dst)
 
 
 def test_run_wires_config_changes_to_the_widget():
