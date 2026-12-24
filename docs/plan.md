@@ -484,3 +484,11 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 1: Release 1.0.0**: version bumped from `1.0.0-dev0`, README installs the release wheel (Git only needed for `main`), Release workflow run: tag `v1.0.0` and GitHub Release with the wheel and sdist.
 - [x] **Step 2: Local install** switched from the repo checkout to the release wheel (`uv tool install --reinstall --python 3.14 <wheel URL>`).
 - [x] **Step 3: Start at login** turned on (Startup shortcut to the installed `claude-usage.exe`); started through the shortcut and confirmed running.
+
+### Task 16 (added 2026-12-24, user request): Readable layout, compact button, automatic dev bump
+
+- [x] **Step 1: Layout fix**: rows rebuilt while the widget is on screen are shown before the window is measured, so labels no longer overlap bars and the chart isn't cut off (test: `test_visible_widget_makes_room_for_new_rows`, 361 px → 523 px). Small fonts 11 → 12 px; title bar arrows larger.
+- [x] **Step 2: Compact view button** (⤡) in the title bar, hidden in compact view; title bar tooltip mentions double-click.
+- [x] **Step 3: Automatic dev bump**: the Release workflow bumps `main` to the next dev version after a release (input `next_dev_version`, patch by default) and pushes it; release notes are the top `RELEASE_NOTES.md` section only (`scripts/release_notes.py`, also run by the bump tasks).
+- [x] **Step 4: Docs**: README, architecture, release notes.
+- [ ] **Step 5: Release 1.0.1** with the workflow; confirm `main` moves to `1.0.2-dev0`; reinstall locally from the 1.0.1 wheel.

@@ -3,13 +3,24 @@ run-name: Release from ${{ github.ref_name }} by ${{ github.actor }}
 
 on:
   workflow_dispatch:
+    inputs:
+      next_dev_version:
+        description: "After the release, bump main to the next dev version: patch (1.0.0 -> 1.0.1-dev0), minor, major, or none"
+        required: false
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+          - none
+        default: patch
 
 jobs:
   release:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     permissions:
-      contents: write  # to create the tag and the GitHub Release
+      contents: write  # to create the tag and the GitHub Release, and push the dev version bump
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -46,4 +57,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: gh release create "v$VERSION" dist/* --title "v$VERSION" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"
+        run: |
+          uv run --no-project python scripts/release_notes.py top > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" dist/* --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA"
+
+      - name: Bump main to the next dev version
+        if: inputs.next_dev_version != 'none'
+        shell: bash
+        env:
+          PART: ${{ inputs.next_dev_version }}
+        run: |
+          task bump-version:prod-to-dev part="$PART"
+          next=$(task get-version | tr -d '\r')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .bumpversion.toml claude_usage/version.py hatch_dynamic_version.py RELEASE_NOTES.md
+          git commit -m "Bump version to $next after release"
+          git push origin HEAD:main

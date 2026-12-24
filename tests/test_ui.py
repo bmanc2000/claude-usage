@@ -252,6 +252,36 @@ def test_stale_row_percentage_is_dim(make_widget, sample_view):
     assert pct["23%"].palette().color(QPalette.ColorRole.WindowText).name() == "#ececf1"
 
 
+def test_visible_widget_makes_room_for_new_rows(make_widget, sample_view, qtbot):
+    """Rows rebuilt while the window is on screen count in its height (Qt shows new children later)."""
+    reference = make_widget()
+    reference.apply_view(sample_view)
+    w = make_widget()
+    w.show()
+    qtbot.waitExposed(w)
+    w.apply_view(sample_view)
+    assert w.height() == reference.height()
+    w.apply_view(sample_view)
+    assert w.height() == reference.height()
+
+
+def test_compact_button_switches_views(make_widget, sample_view, qtbot):
+    w = make_widget()
+    w.show()
+    w.apply_view(sample_view)
+    assert w.button("compact").isVisible()
+    w.button("compact").click()
+    assert w.is_compact()
+    assert not w.button("compact").isVisible()
+    assert w.button("expand").isVisible()
+    w.button("expand").click()
+    assert not w.is_compact()
+
+
+def test_title_bar_tooltip_mentions_double_click(make_widget):
+    assert "Double-click" in make_widget().title_bar().toolTip()
+
+
 def test_pin_toggles_flag(make_widget):
     w = make_widget()
     w.set_pinned(True)

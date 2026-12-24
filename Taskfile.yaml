@@ -31,14 +31,14 @@ tasks:
     deps:
       - dependencies
     cmds:
-      - uv run ruff check claude_usage tests
+      - uv run ruff check claude_usage tests scripts
 
   format:
     desc: "Run code formatter"
     deps:
       - dependencies
     cmds:
-      - uv run ruff format claude_usage tests
+      - uv run ruff format claude_usage tests scripts
 
   tidy:
     desc: "Run formatter and linter"
@@ -173,6 +173,7 @@ tasks:
         fi
       - uv run bump-my-version bump release    # First convert to rc version (first bump release)
       - uv run bump-my-version bump release    # Then convert to release version (second bump release)
+      - uv run python scripts/release_notes.py rename  # Retitle the top RELEASE_NOTES.md section
       - |
         version=$(task get-version)
         echo "New version: $version"
@@ -201,6 +202,7 @@ tasks:
             uv run bump-my-version bump patch
           fi
         fi
+      - uv run python scripts/release_notes.py start  # New RELEASE_NOTES.md section for the dev version
       - |
         version=$(task get-version)
         echo "New version: $version"

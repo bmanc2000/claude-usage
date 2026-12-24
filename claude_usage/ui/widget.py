@@ -36,8 +36,8 @@ _NEAR_SCREEN_PX = 200  # a saved position this close to a screen is pulled onto 
 
 _STYLE = f"""
 QLabel {{ color: {theme.TEXT}; background: transparent; }}
-QLabel[role="dim"] {{ color: {theme.DIM}; font-size: 11px; }}
-QLabel[role="header"] {{ color: {theme.DIM}; font-size: 11px; }}
+QLabel[role="dim"] {{ color: {theme.DIM}; font-size: 12px; }}
+QLabel[role="header"] {{ color: {theme.DIM}; font-size: 12px; }}
 QLabel[role="title"] {{ font-size: 13px; font-weight: 600; }}
 QLabel[role="pct"] {{ font-weight: 600; }}
 QLabel[role="pct-stale"] {{ color: {theme.DIM}; font-weight: 600; }}
@@ -48,7 +48,8 @@ QToolButton {{ color: {theme.DIM}; background: transparent; border: none; border
     font-size: 12px; padding: 2px 4px; }}
 QToolButton:hover {{ color: {theme.TEXT}; background: {theme.LINE}; }}
 QToolButton:checked {{ background: {theme.LINE}; }}
-QToolButton[role="range"] {{ font-size: 11px; padding: 0px; }}
+QToolButton[role="range"] {{ font-size: 12px; padding: 0px; }}
+QToolButton[role="glyph"] {{ font-size: 17px; padding: 0px 4px; }}
 QToolButton[role="range"]:checked {{ color: {theme.TEXT}; background: transparent; text-decoration: underline; }}
 """
 
@@ -271,17 +272,21 @@ class UsageWidget(QWidget):
         bar = _TitleBar(self)
         bar.double_clicked.connect(lambda: self.set_compact(not self._compact))
         bar.drag_finished.connect(self._drag_finished)
+        bar.setToolTip("Drag to move · Double-click to switch between full and compact view")
         lay = QHBoxLayout(bar)
         lay.setContentsMargins(12, 6, 8, 6)
         lay.setSpacing(4)
         self._title = _label("Claude usage", "title")
         lay.addWidget(self._title)
         lay.addStretch()
+        lay.addWidget(self._button("compact", "⤡", "Compact view", lambda: self.set_compact(True)))
         lay.addWidget(self._button("pin", "📌", "Keep on top", lambda: self.set_pinned(not self._pinned), True))
         lay.addWidget(self._button("refresh", "⟳", "Refresh now", self.refresh_requested.emit))
         lay.addWidget(self._button("settings", "⚙", "Open settings", self.settings_requested.emit))
         lay.addWidget(self._button("close", "✕", "Hide to tray", self._hide_to_tray))
         lay.addWidget(self._button("expand", "⤢", "Full view", lambda: self.set_compact(False)))
+        for key in ("compact", "expand", "refresh"):  # arrow glyphs are tiny at the 12 px button size
+            self._buttons[key].setProperty("role", "glyph")
         return bar
 
     def _build_tokens(self) -> tuple[QWidget, list[QLabel]]:
@@ -528,7 +533,7 @@ class UsageWidget(QWidget):
     def _apply_layout(self) -> None:
         compact = self._compact
         self._title.setText("Claude" if compact else "Claude usage")
-        for key in ("pin", "refresh", "settings", "close"):
+        for key in ("compact", "pin", "refresh", "settings", "close"):
             self._buttons[key].setVisible(not compact)
         self._buttons["expand"].setVisible(compact)
         self._limits_header.setVisible(not compact)
@@ -561,7 +566,11 @@ class UsageWidget(QWidget):
         shown = rows[:2] if self._compact else rows
         self._row_labels = [r.short_label if self._compact else r.label for r in shown]
         for i, (row, label) in enumerate(zip(shown, self._row_labels, strict=True)):
-            self._rows_box.addWidget(self._row_widget(row, label, first=i == 0))
+            row_widget = self._row_widget(row, label, first=i == 0)
+            self._rows_box.addWidget(row_widget)
+            # On a visible window Qt shows a new child only later, and a hidden child adds no height, so
+            # _fit would size the window without these rows. Show it now so it counts.
+            row_widget.show()
 
     def _row_widget(self, row: LimitRow, label: str, first: bool) -> QWidget:
         w = QWidget()

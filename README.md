@@ -114,8 +114,8 @@ noted in `widget.log`. If `warn_pct` ends up above `crit_pct`, both go back to t
 
 - **Move** it by dragging the title bar. Its position, view, pin, and chart range are remembered.
 - **Pin** (📌) keeps it on top of other windows. **Refresh** (⟳) reads the logs and, if enabled, calls the backup source.
-- **Compact view:** double-click the title bar to show only the 5-hour and weekly rows; double-click again, or click ⤢,
-  to go back.
+- **Compact view:** click ⤡ in the title bar (or double-click the title bar) to show only the 5-hour and weekly rows;
+  click ⤢ (or double-click again) to go back.
 - **Close** (✕) hides the widget to the tray. Click the tray icon to show or hide it. The tray menu has Show, Refresh,
   Start at login (off by default), and Quit.
 - **Chart:** choose 7D, 30D, or 90D. Hover over a bar for the day's total and, when known, the split by token type.
@@ -219,17 +219,21 @@ This assumes you have cloned the repo and are up to date on the `main` branch.
    `main` run the [`Lint-Test-Build`](.github/workflows/lint-test-build.yml) workflow on Windows.
 
 3. When the changes are ready for a PR:
-    - Update [RELEASE_NOTES.md](RELEASE_NOTES.md) with a list of changes, replacing the previous release's. It becomes
-      the GitHub Release notes.
+    - Add your changes to the top section of [RELEASE_NOTES.md](RELEASE_NOTES.md) (headed with the current dev
+      version). That section becomes the GitHub Release notes.
     - Push the branch and create a PR.
-    - Before a release, bump the version to a release version and commit (see [Version Management](#version-management)).
+    - Before a release, run `task bump-version:dev-to-prod` and commit. It sets the release version and retitles the
+      top section of `RELEASE_NOTES.md` to match.
     - Merge the PR.
 
 ### Releases
 
 The [`Release`](.github/workflows/release.yml) workflow runs on `main` only and only when started by hand. It refuses a
 dev version, runs `task build`, then creates the tag `v<version>` and a GitHub Release with the wheel and sdist from
-`dist/` attached and `RELEASE_NOTES.md` as its notes. Start it in either way:
+`dist/` attached and the top section of `RELEASE_NOTES.md` as its notes. Then it bumps `main` to the next dev version
+(patch by default, so `1.0.1` is followed by `1.0.2-dev0`; choose minor, major or none when you start it), adds an
+empty section for that version to `RELEASE_NOTES.md`, and pushes the commit to `main`. Pull `main` afterwards. Start it
+in either way:
 
 - In the GitHub UI: open the workflow under the repo's **Actions** tab, click **Run workflow**, keep the branch `main`,
   and click the green **Run workflow** button.
@@ -244,6 +248,8 @@ dev version, runs `task build`, then creates the tag `v<version>` and a GitHub R
 Use the Taskfile commands for version management. This is the simple workflow, so it skips the release candidate (rc) versions.
 
 #### Prepare next development version after a release
+
+The Release workflow does this for you. To do it by hand (it also adds a `RELEASE_NOTES.md` section):
 
 ```bash
 # X.Y.Z -> X.Y.Z+1-dev0 - Bump patch

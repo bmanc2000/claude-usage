@@ -1,3 +1,16 @@
+# 1.0.1-dev0
+
+## Added
+- A compact view button (⤡) in the title bar; the title bar's tooltip also says double-click switches views
+- The Release workflow bumps `main` to the next dev version after a release (patch by default), and a GitHub Release
+  shows only its own version's notes
+
+## Fixed
+- Limit rows no longer overlap their bars, and the chart is no longer cut off, when new data arrives while the widget is
+  on screen
+- Section headers, reset times and the chart range buttons use a slightly larger font, and the title bar arrows are
+  bigger
+
 # 1.0.0
 
 ## Added
