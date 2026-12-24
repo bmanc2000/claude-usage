@@ -478,3 +478,9 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 4: Usable by any user**: README install from `github.com/bmanc2000/claude-usage` for any Windows user with Claude Code; no personal paths or accounts in code, tests or docs.
 - [x] **Step 5: Review** of this task; full suite and pre-commit pass. *(Review found a model-row bug with polls under 60 s apart, fixed with an end-to-end test; re-review clean. The startup-time test allows 1 s on CI runners.)*
 - [x] **Step 6: Publish** to `github.com/bmanc2000/claude-usage`: public, no collaborators, one fresh commit authored with the GitHub noreply address, MIT license.
+
+### Task 15 (added 2026-12-24, user request): First release and local install from it
+
+- [x] **Step 1: Release 1.0.0**: version bumped from `1.0.0-dev0`, README installs the release wheel (Git only needed for `main`), Release workflow run: tag `v1.0.0` and GitHub Release with the wheel and sdist.
+- [x] **Step 2: Local install** switched from the repo checkout to the release wheel (`uv tool install --reinstall --python 3.14 <wheel URL>`).
+- [x] **Step 3: Start at login** turned on (Startup shortcut to the installed `claude-usage.exe`); started through the shortcut and confirmed running.
