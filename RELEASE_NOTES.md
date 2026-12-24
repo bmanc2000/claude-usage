@@ -1,4 +1,4 @@
-# 1.0.1-dev0
+# 1.0.1
 
 ## Added
 - A compact view button (⤡) in the title bar; the title bar's tooltip also says double-click switches views
