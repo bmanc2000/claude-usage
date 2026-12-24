@@ -1,4 +1,4 @@
-# 1.0.0-dev0
+# 1.0.0
 
 ## Added
 - Desktop widget for Windows 11 showing the 5-hour, weekly, and per-model weekly plan limits with reset times

@@ -19,22 +19,31 @@ You need:
 - [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), signed in with a Claude Pro, Max, or Team plan.
   The widget reads Claude Code's files in `%USERPROFILE%\.claude\` (or `CLAUDE_CONFIG_DIR`).
 - [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs Python 3.14 by itself.
-- [Git for Windows](https://git-scm.com/download/win): uv runs `git` to fetch the repo.
 
-Then run:
+Install the wheel from the [latest release](https://github.com/bmanc2000/claude-usage/releases/latest) (replace
+`1.0.0` with the release you want):
+
+```bash
+uv tool install --python 3.14 https://github.com/bmanc2000/claude-usage/releases/download/v1.0.0/claude_usage-1.0.0-py3-none-any.whl
+```
+
+This installs two commands: `claude-usage` (the widget) and `claude-usage-statusline`. If uv warns that its tool folder
+is not on your `PATH`, run `uv tool update-shell` and open a new terminal. Start the widget with `claude-usage`, then
+right-click its tray icon and check **Start at login** so it starts with Windows.
+
+To install the latest code from `main` instead, you also need [Git for Windows](https://git-scm.com/download/win)
+(uv runs `git` to fetch the repo):
 
 ```bash
 uv tool install --python 3.14 git+https://github.com/bmanc2000/claude-usage
 ```
 
-This installs two commands: `claude-usage` (the widget) and `claude-usage-statusline`. If uv warns that its tool folder
-is not on your `PATH`, run `uv tool update-shell` and open a new terminal. Start the widget with `claude-usage`.
+Or, from a clone of this repo (with [Task](https://taskfile.dev/) installed), run `task install`, or `task run` to run
+the widget straight from the repo.
 
-Alternatively, from a clone of this repo (with [Task](https://taskfile.dev/) installed), run `task install`, or
-`task run` to run the widget straight from the repo.
-
-To update, quit the widget first (tray menu, Quit), because Windows locks `claude-usage.exe` while it runs, then run
-`uv tool install --reinstall --python 3.14 git+https://github.com/bmanc2000/claude-usage` (or `task install` again from the clone).
+To update, quit the widget first (tray menu, Quit), because Windows locks `claude-usage.exe` while it runs, then run the
+install command again with `--reinstall` added (or `task install` again from the clone). The Start at login shortcut
+keeps working after an update.
 
 ### Set up the status line
 
