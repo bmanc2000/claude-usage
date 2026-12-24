@@ -7,9 +7,10 @@ import re
 import subprocess
 import sys
 import time
+import tomllib
 from typing import TYPE_CHECKING, override
 
-from PySide6.QtCore import QCoreApplication, QLockFile, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QFileSystemWatcher, QLockFile, QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -136,6 +137,58 @@ def open_settings(
             log.exception("Could not open the settings file")
 
 
+class ConfigWatcher(QObject):
+    """Emits ``changed`` with a fresh ``Config`` shortly after the settings file is saved.
+
+    Editors often save by writing a new file and renaming it over the old one, after which Qt stops
+    watching the path; it is added again on every change. A short delay lets the save finish first.
+    """
+
+    changed = Signal(object)
+
+    def __init__(self, path: Path, debounce_ms: int = 300, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._path = path
+        self._watcher = QFileSystemWatcher(self)
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.setInterval(debounce_ms)
+        self._timer.timeout.connect(self._reload)
+        self._last = self._read()
+        self._watcher.fileChanged.connect(lambda _path: self._timer.start())
+        # A rename over the file can show up only as a change to its folder.
+        self._watcher.directoryChanged.connect(lambda _path: self._timer.start())
+        self._watch()
+
+    def _watch(self) -> None:
+        if str(self._path) not in self._watcher.files() and self._path.exists():
+            self._watcher.addPath(str(self._path))
+        if str(self._path.parent) not in self._watcher.directories() and self._path.parent.exists():
+            self._watcher.addPath(str(self._path.parent))
+
+    def _read(self) -> bytes | None:
+        try:
+            return self._path.read_bytes()
+        except OSError:
+            return None
+
+    def _reload(self) -> None:
+        self._watch()
+        # The folder also holds usage.db and widget.log, which change all the time: only a new settings file counts.
+        current = self._read()
+        if current is None or current == self._last:
+            return
+        self._last = current
+        try:
+            tomllib.loads(current.decode("utf-8-sig"))
+        except ValueError as e:  # a typo mid-edit: keep the current look rather than snapping to the defaults
+            log.warning("Not applying %s: %s", self._path, e)
+            return
+        cfg = load_config(self._path)
+        self._last = self._read()  # load_config may have appended new settings
+        self.changed.emit(cfg)
+
+
 def _log_uncaught(exc_type, exc, tb) -> None:
     if issubclass(exc_type, KeyboardInterrupt):
         sys.__excepthook__(exc_type, exc, tb)
@@ -185,8 +238,13 @@ def _run() -> int:
     from claude_usage.ui.tray import UsageTray
     from claude_usage.ui.widget import UsageWidget
 
-    service = UsageService(load_config())
+    cfg = load_config()
+    service = UsageService(cfg)
     widget = UsageWidget(state_file=paths.state_path())
+    widget.set_appearance(cfg.opacity, cfg.blur)
+    # Appearance settings apply on save; the others still need a restart.
+    config_watcher = ConfigWatcher(paths.config_path(), parent=app)
+    config_watcher.changed.connect(lambda c: widget.set_appearance(c.opacity, c.blur))
     tray = UsageTray(autostart_enabled=autostart.is_enabled)
 
     widget.refresh_requested.connect(service.refresh)

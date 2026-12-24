@@ -131,3 +131,79 @@ def test_default_file_documents_minimums(tmp_home):
         help_line = text.split(f"\n{name} =")[0].rsplit("\n", 1)[-1]
         assert f"minimum {floor}" in help_line
     assert "0-100" in text
+
+
+# --- appearance -------------------------------------------------------------------------------
+
+
+def test_appearance_defaults_are_opaque_without_blur():
+    assert Config().opacity == 1.0
+    assert Config().blur is False
+
+
+def test_opacity_and_blur_are_read(tmp_home):
+    paths.config_path().write_text("opacity = 0.7\nblur = true\n", encoding="utf-8")
+    c = load_config()
+    assert c.opacity == 0.7
+    assert c.blur is True
+
+
+@pytest.mark.parametrize(("value", "expected"), [(0, 0.1), (0.05, 0.1), (1.5, 1.0), (-1, 0.1)])
+def test_opacity_is_limited_to_its_range_with_warning(tmp_home, caplog, value, expected):
+    paths.config_path().write_text(f"opacity = {value}\n", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert load_config().opacity == expected
+    assert "opacity" in caplog.text
+
+
+def test_missing_settings_are_appended_with_their_help(tmp_home):
+    paths.config_path().write_text("# mine\nbackup_source = false\n", encoding="utf-8")
+    load_config()
+    text = paths.config_path().read_text(encoding="utf-8")
+    assert text.startswith("# mine\nbackup_source = false\n")
+    assert text.count("backup_source") == 1
+    assert "\nopacity = 1.0\n" in text
+    assert "\nblur = false\n" in text
+    assert "# Background opacity" in text
+    load_config()
+    assert paths.config_path().read_text(encoding="utf-8") == text
+
+
+def test_unparseable_file_is_left_alone(tmp_home):
+    paths.config_path().write_text("this is = = not toml", encoding="utf-8")
+    load_config()
+    assert paths.config_path().read_text(encoding="utf-8") == "this is = = not toml"
+
+
+def test_missing_settings_go_before_the_first_table(tmp_home):
+    import tomllib
+
+    paths.config_path().write_text("warn_pct = 50\n\n[mine]\nx = 1\n", encoding="utf-8")
+    for _ in range(3):
+        c = load_config()
+    assert c.warn_pct == 50
+    raw = tomllib.loads(paths.config_path().read_text(encoding="utf-8"))
+    assert raw["opacity"] == 1.0
+    assert raw["mine"] == {"x": 1}
+    assert paths.config_path().read_text(encoding="utf-8").count("opacity =") == 1
+
+
+def test_missing_settings_keep_crlf_line_endings(tmp_home):
+    paths.config_path().write_bytes(b"warn_pct = 50\r\n")
+    load_config()
+    data = paths.config_path().read_bytes()
+    assert b"\nopacity = 1.0\r\n" in data
+    assert b"\n" not in data.replace(b"\r\n", b"")
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+def test_non_finite_opacity_uses_the_default(tmp_home, caplog, value):
+    paths.config_path().write_text(f"opacity = {value}\n", encoding="utf-8")
+    with caplog.at_level(logging.WARNING):
+        assert load_config().opacity == 1.0
+    assert "opacity" in caplog.text
+
+
+def test_file_that_is_not_utf8_gives_defaults(tmp_home):
+    paths.config_path().write_bytes("# café\nwarn_pct = 50\n".encode("cp1252"))
+    assert load_config() == Config()

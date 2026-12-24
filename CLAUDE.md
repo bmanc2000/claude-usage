@@ -64,6 +64,16 @@ must load when PySide6 doesn't.
 - `.superpowers/` (local agent notes) is excluded from the sdist in `pyproject.toml`: it is ignored by its own nested
   `.gitignore`, which hatch doesn't read.
 
+- Blur uses the undocumented `SetWindowCompositionAttribute` (`claude_usage/winblur.py`, Qt-free), mode
+  `ACCENT_ENABLE_BLURBEHIND`, not acrylic: acrylic lags while a window is dragged. Pinning recreates the native window
+  and loses the blur, so `UsageWidget.showEvent` applies it again. Opacity is the background's alpha, not
+  `setWindowOpacity`, so text stays solid.
+- `ConfigWatcher` also watches the settings folder (a save that renames a new file over `config.toml` may only show up
+  there) and emits only when the file's bytes changed, because `usage.db` and `widget.log` in the same folder change
+  constantly.
+- `load_config` appends settings missing from an existing `config.toml`, with their help comments, so users see options
+  added in newer versions. It never rewrites lines that are there, and leaves a file it can't parse alone.
+
 ## Backup endpoint, verified 2026-12-23
 
 One real `GET /api/oauth/usage` (headers `Authorization: Bearer …`, `anthropic-beta: oauth-2025-04-20`) → 200.

@@ -94,8 +94,10 @@ History stays in the database after Claude Code deletes old session logs.
 
 ### Settings
 
-The ⚙ button opens `config.toml` in the app associated with `.toml` files, or in Notepad if there is none. Changes take
-effect after you restart the widget (tray menu, Quit). A value of the wrong type is ignored and the default is used. The file may be saved as UTF-8 with or without a BOM.
+The ⚙ button opens `config.toml` in the app associated with `.toml` files, or in Notepad if there is none. `opacity`
+and `blur` apply as soon as you save; other changes take effect after you restart the widget (tray menu, Quit).
+Settings added in a newer version are appended to your file, with their help comments, the next time it is read. A
+value of the wrong type is ignored and the default is used. The file may be saved as UTF-8 with or without a BOM.
 A value below its minimum is raised to the minimum, and a percentage outside 0–100 is brought into that range; both are
 noted in `widget.log`. If `warn_pct` ends up above `crit_pct`, both go back to their defaults.
 
@@ -109,6 +111,11 @@ noted in `widget.log`. If `warn_pct` ends up above `crit_pct`, both go back to t
 | `stale_after_s` | `900` | `60` | Limit data older than this many seconds is marked stale |
 | `warn_pct` | `60.0` | `0` | Bars turn yellow at this percentage (at most 100, and at most `crit_pct`); decimals allowed |
 | `crit_pct` | `85.0` | `0` | Bars turn red at this percentage (at most 100); decimals allowed |
+| `opacity` | `1.0` | `0.1` | Background opacity, up to `1.0` (solid). Text, bars and the chart stay solid |
+| `blur` | `false` | — | Blur what is behind the widget. Visible only when `opacity` is below `1.0` |
+
+For a frosted-glass look, try `opacity = 0.6` with `blur = true`; for a plain see-through panel, `opacity = 0.75` with
+`blur = false`.
 
 ### Using the widget
 

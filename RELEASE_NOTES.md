@@ -1,5 +1,14 @@
 # 1.0.2-dev0
 
+## Added
+- `opacity` setting (0.1–1.0) for a see-through background; text, bars and the chart stay solid
+- `blur` setting to blur what is behind the widget (Windows), for a frosted-glass look with `opacity` below 1.0
+- `opacity` and `blur` apply as soon as `config.toml` is saved
+- Settings added in a newer version are appended to an existing `config.toml`, with their help comments (before any `[table]`)
+
+## Fixed
+- A `config.toml` that isn't UTF-8 (for example saved as ANSI with an accented comment) no longer stops the widget; the defaults are used and `widget.log` says why
+
 # 1.0.1
 
 ## Added

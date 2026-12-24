@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from claude_usage import winblur
 from claude_usage.ui import theme
 from claude_usage.ui.chart import TokenChart
 from claude_usage.view_model import LimitRow, WidgetView, format_age, format_tokens
@@ -34,7 +35,11 @@ _BACKUP_SUFFIX = " · backup unavailable"
 _MAX_COORD = 1_000_000  # larger saved coordinates are treated as invalid
 _NEAR_SCREEN_PX = 200  # a saved position this close to a screen is pulled onto it
 
-_STYLE = f"""
+
+def _style(opacity: float) -> str:
+    tile = QColor(theme.PANEL)
+    tile_rgba = f"rgba({tile.red()}, {tile.green()}, {tile.blue()}, {_alpha(opacity)})"
+    return f"""
 QLabel {{ color: {theme.TEXT}; background: transparent; }}
 QLabel[role="dim"] {{ color: {theme.DIM}; font-size: 12px; }}
 QLabel[role="header"] {{ color: {theme.DIM}; font-size: 12px; }}
@@ -42,7 +47,7 @@ QLabel[role="title"] {{ font-size: 13px; font-weight: 600; }}
 QLabel[role="pct"] {{ font-weight: 600; }}
 QLabel[role="pct-stale"] {{ color: {theme.DIM}; font-weight: 600; }}
 QLabel[role="tile-value"] {{ font-size: 18px; font-weight: 600; }}
-QFrame#tile {{ background: {theme.PANEL}; border-radius: 6px; }}
+QFrame#tile {{ background: {tile_rgba}; border-radius: 6px; }}
 QFrame#rule {{ background: {theme.LINE}; border: none; }}
 QToolButton {{ color: {theme.DIM}; background: transparent; border: none; border-radius: 4px;
     font-size: 12px; padding: 2px 4px; }}
@@ -52,6 +57,10 @@ QToolButton[role="range"] {{ font-size: 12px; padding: 0px; }}
 QToolButton[role="glyph"] {{ font-size: 17px; padding: 0px 4px; }}
 QToolButton[role="range"]:checked {{ color: {theme.TEXT}; background: transparent; text-decoration: underline; }}
 """
+
+
+def _alpha(opacity: float) -> int:
+    return round(min(max(opacity, 0.0), 1.0) * 255)
 
 
 def _label(text: str = "", role: str | None = None) -> QLabel:
@@ -195,6 +204,7 @@ class UsageWidget(QWidget):
         state_file: Path | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         parent: QWidget | None = None,
+        blur_setter: Callable[[int, bool], bool] = winblur.set_blur,
     ) -> None:
         super().__init__(parent)
         self._state_file = state_file
@@ -207,12 +217,16 @@ class UsageWidget(QWidget):
         self._placed = False  # True once a position was restored or dragged; then size changes re-clamp it
         self._row_labels: list[str] = []
         self._refresh_error: str | None = None
+        self._opacity = 1.0
+        self._blur = False
+        self._blur_applied = False  # whether the native window currently has blur on
+        self._blur_setter = blur_setter
 
         self.setWindowTitle("Claude usage")
         self.setWindowFlags(self._flags())
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setFont(theme.base_font())
-        self.setStyleSheet(_STYLE)
+        self.setStyleSheet(_style(self._opacity))
 
         root = QVBoxLayout(self)
         root.setContentsMargins(1, 1, 1, 1)  # leaves the 1 px border visible
@@ -385,6 +399,32 @@ class UsageWidget(QWidget):
     def is_pinned(self) -> bool:
         return self._pinned
 
+    def set_appearance(self, opacity: float, blur: bool) -> None:
+        """Background opacity (text, bars and the chart stay solid) and blur behind the window."""
+        self._opacity = opacity
+        self._blur = blur
+        self.setStyleSheet(_style(opacity))
+        self.update()
+        self._apply_blur()
+
+    def opacity(self) -> float:
+        return self._opacity
+
+    def background_color(self) -> QColor:
+        color = QColor(theme.BG)
+        color.setAlpha(_alpha(self._opacity))
+        return color
+
+    def _apply_blur(self) -> None:
+        # Pinning recreates the native window, which loses the blur; showEvent calls this again.
+        if not self._blur and not self._blur_applied:
+            return
+        hwnd = int(self.internalWinId())
+        if not hwnd:
+            return
+        ok = self._blur_setter(hwnd, self._blur)
+        self._blur_applied = self._blur and ok
+
     def set_range(self, days: int) -> None:
         changed = days != self._range_days
         self._range_days = days
@@ -496,6 +536,11 @@ class UsageWidget(QWidget):
         self._hide_to_tray()
 
     @override
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        self._apply_blur()
+
+    @override
     def hideEvent(self, e) -> None:
         self.save_state()
         super().hideEvent(e)
@@ -506,7 +551,7 @@ class UsageWidget(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath()
         path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), theme.RADIUS, theme.RADIUS)
-        p.fillPath(path, QColor(theme.BG))
+        p.fillPath(path, self.background_color())
         p.setPen(QPen(QColor(255, 255, 255, 20), 1))
         p.drawPath(path)
 

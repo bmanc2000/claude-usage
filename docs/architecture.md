@@ -187,6 +187,15 @@ Ingestion runs on a worker thread (`QThreadPool`) so the UI never blocks. Its ow
 - The UI has a smoke test (pytest-qt): it builds with a seeded database and renders both views.
 - No test calls the real endpoint. A manual `task check-api` prints the parsed windows (never the token) to confirm the format.
 
+## Appearance
+
+- `opacity` (0.1–1.0) is the alpha of the window background and the token tiles; text, bars and the chart are drawn
+  solid. `blur` turns on Windows blur-behind for the native window through `claude_usage/winblur.py`
+  (`SetWindowCompositionAttribute`, `ACCENT_ENABLE_BLURBEHIND`), and on Windows 11 asks DWM for rounded corners so the
+  blurred area matches the rounded panel. Failures are logged and ignored.
+- Both apply when `config.toml` is saved: `cli_tools.widget.ConfigWatcher` watches the file and its folder, reloads
+  after a short delay, and calls `UsageWidget.set_appearance`. Other settings still need a restart.
+
 ## CI and releases
 
 - `.github/workflows/lint-test-build.yml` runs on `windows-latest` (the app is Windows-only) for pull requests, pushes to `main` and by hand: `actions/checkout`, `astral-sh/setup-uv`, `arduino/setup-task`, then `task build` (which runs lint and test first), with `QT_QPA_PLATFORM=offscreen`.

@@ -492,3 +492,12 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 3: Automatic dev bump**: the Release workflow bumps `main` to the next dev version after a release (input `next_dev_version`, patch by default) and pushes it; release notes are the top `RELEASE_NOTES.md` section only (`scripts/release_notes.py`, also run by the bump tasks).
 - [x] **Step 4: Docs**: README, architecture, release notes.
 - [x] **Step 5: Release 1.0.1** with the workflow; confirm `main` moves to `1.0.2-dev0`; reinstall locally from the 1.0.1 wheel. *(Done: v1.0.1 released, bot commit bumped `main` to `1.0.2-dev0`, 1.0.1 installed and started from the Startup shortcut.)*
+
+### Task 17 (added 2026-12-24, user request): Translucent widget with optional blur
+
+- [x] **Step 1: Config**: `opacity` (float, 0.1–1.0, default 1.0, clamped with a warning) and `blur` (bool, default false); settings missing from an existing `config.toml` are appended with their help.
+- [x] **Step 2: Widget**: background and tile alpha follow `opacity`, text stays solid; `set_appearance`; blur re-applied on show because pinning recreates the native window.
+- [x] **Step 3: Blur**: `claude_usage/winblur.py` (Qt-free, `SetWindowCompositionAttribute` blur-behind, rounded corners on Windows 11); checked on a real window.
+- [x] **Step 4: Live reload**: `ConfigWatcher` applies `opacity`/`blur` on save and ignores other files in the folder.
+- [x] **Step 5: Docs**: README settings table, architecture, CLAUDE.md, release notes.
+- [ ] **Step 6: Release 1.0.2** and reinstall locally.

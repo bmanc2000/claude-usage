@@ -728,3 +728,105 @@ def test_server_name_is_safe_for_a_pipe(monkeypatch):
     name = widget_cli.server_name()
     assert name.startswith("claude-usage-widget-")
     assert all(c.isalnum() or c in "-_" for c in name)
+
+
+# --- appearance ---------------------------------------------------------------------------------
+
+
+class _FakeBlur:
+    def __init__(self):
+        self.calls: list[tuple[int, bool]] = []
+
+    def __call__(self, hwnd: int, on: bool) -> bool:
+        self.calls.append((hwnd, on))
+        return True
+
+
+def test_widget_is_opaque_by_default(make_widget):
+    w = make_widget()
+    assert w.background_color().alpha() == 255
+    assert w.opacity() == 1.0
+
+
+def test_opacity_sets_background_and_tile_alpha_but_not_text(make_widget, sample_view):
+    w = make_widget()
+    w.apply_view(sample_view)
+    w.set_appearance(opacity=0.5, blur=False)
+    assert w.opacity() == 0.5
+    assert w.background_color().alpha() == 128
+    assert "rgba(35, 35, 40, 128)" in w.styleSheet()  # tiles
+    assert w.windowOpacity() == 1.0  # text and bars stay solid
+
+
+def test_blur_is_applied_to_the_native_window(make_widget, qtbot):
+    blur = _FakeBlur()
+    w = make_widget(blur_setter=blur)
+    w.show()
+    qtbot.waitExposed(w)
+    w.set_appearance(opacity=0.6, blur=True)
+    assert blur.calls[-1] == (int(w.winId()), True)
+    w.set_appearance(opacity=0.6, blur=False)
+    assert blur.calls[-1] == (int(w.winId()), False)
+
+
+def test_blur_is_reapplied_after_pinning_recreates_the_window(make_widget, qtbot):
+    blur = _FakeBlur()
+    w = make_widget(blur_setter=blur)
+    w.show()
+    qtbot.waitExposed(w)
+    w.set_appearance(opacity=0.6, blur=True)
+    blur.calls.clear()
+    w.set_pinned(True)
+    assert (int(w.winId()), True) in blur.calls
+
+
+def test_blur_off_never_touches_a_window_that_never_had_it(make_widget, qtbot):
+    blur = _FakeBlur()
+    w = make_widget(blur_setter=blur)
+    w.show()
+    qtbot.waitExposed(w)
+    w.set_pinned(True)
+    assert blur.calls == []
+
+
+def test_config_watcher_reports_saved_appearance(qtbot, tmp_home):
+    from claude_usage.config import load_config
+
+    load_config()
+    watcher = widget_cli.ConfigWatcher(paths.config_path(), debounce_ms=50)
+    path = paths.config_path()
+    with qtbot.waitSignal(watcher.changed, timeout=3000) as blocker:
+        path.write_text(path.read_text(encoding="utf-8").replace("opacity = 1.0", "opacity = 0.6"), encoding="utf-8")
+    assert blocker.args[0].opacity == 0.6
+    # Editors often save by replacing the file; the watcher must keep following the path.
+    replacement = path.with_suffix(".tmp")
+    replacement.write_text(path.read_text(encoding="utf-8").replace("blur = false", "blur = true"), encoding="utf-8")
+    with qtbot.waitSignal(watcher.changed, timeout=3000) as blocker:
+        replacement.replace(path)
+    assert blocker.args[0].blur is True
+
+
+def test_run_wires_config_changes_to_the_widget():
+    import inspect
+
+    source = inspect.getsource(widget_cli._run)
+    assert "ConfigWatcher" in source
+    assert "set_appearance" in source
+
+
+def test_config_watcher_ignores_other_files_in_the_folder(qtbot, tmp_home):
+    from claude_usage.config import load_config
+
+    load_config()
+    watcher = widget_cli.ConfigWatcher(paths.config_path(), debounce_ms=50)
+    with qtbot.assertNotEmitted(watcher.changed, wait=500):
+        (paths.config_path().parent / "usage.db-wal").write_bytes(b"x")
+
+
+def test_config_watcher_skips_a_save_with_a_typo(qtbot, tmp_home):
+    from claude_usage.config import load_config
+
+    load_config()
+    watcher = widget_cli.ConfigWatcher(paths.config_path(), debounce_ms=50)
+    with qtbot.assertNotEmitted(watcher.changed, wait=500):
+        paths.config_path().write_text("opacity = = 0.5\n", encoding="utf-8")

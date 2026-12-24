@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import math
 import tomllib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -25,6 +26,8 @@ class Config:
     # Float literals on purpose: load_config takes each field's type from its default, so 72.5 is accepted.
     warn_pct: float = 60.0
     crit_pct: float = 85.0
+    opacity: float = 1.0
+    blur: bool = False
 
 
 _HELP = {
@@ -38,6 +41,8 @@ _HELP = {
     "stale_after_s": "Limit data older than this many seconds is marked stale (minimum 60)",
     "warn_pct": "Bars turn yellow at this percentage (0-100, at most crit_pct)",
     "crit_pct": "Bars turn red at this percentage (0-100)",
+    "opacity": "Background opacity, from 0.1 (almost see-through) to 1.0 (solid); text stays solid. Applies on save",
+    "blur": "Blur what is behind the widget (Windows; visible when opacity is below 1.0). Applies on save",
 }
 
 # Smaller values are raised to these, so a 0 can't make a timer spin.
@@ -49,6 +54,7 @@ MINIMUMS = {
     "stale_after_s": 60,
 }
 _PERCENTAGES = ("warn_pct", "crit_pct")
+OPACITY_RANGE = (0.1, 1.0)  # below 0.1 the window is barely visible, and fully clear pixels don't take clicks
 
 
 def _toml_value(v: object) -> str:
@@ -57,13 +63,38 @@ def _toml_value(v: object) -> str:
     return repr(v)
 
 
+def _setting_lines(f: dataclasses.Field) -> list[str]:
+    return [f"# {_HELP[f.name]}", f"{f.name} = {_toml_value(f.default)}", ""]
+
+
 def _default_text() -> str:
     lines = ["# claude-usage settings. Delete a line to go back to its default.", ""]
     for f in dataclasses.fields(Config):
-        lines.append(f"# {_HELP[f.name]}")
-        lines.append(f"{f.name} = {_toml_value(f.default)}")
-        lines.append("")
+        lines.extend(_setting_lines(f))
     return "\n".join(lines)
+
+
+def _append_missing(path: Path, text: str, raw: dict[str, object]) -> None:
+    """Add settings the file doesn't mention yet (for example ones added in a newer version), with their help.
+
+    They go before the first ``[table]``, since keys after a table header belong to that table, and the file
+    keeps its line endings. Existing lines are never changed.
+    """
+    missing = [f for f in dataclasses.fields(Config) if f.name not in raw]
+    if not missing:
+        return
+    newline = "\r\n" if "\r\n" in text else "\n"
+    lines = text.splitlines()
+    block = [line for f in missing for line in _setting_lines(f)]
+    table = next((i for i, line in enumerate(lines) if line.lstrip().startswith("[")), None)
+    if table is None:
+        lines = [*lines, *([""] if lines and lines[-1].strip() else []), *block[:-1]]
+    else:
+        lines = [*lines[:table], *block, *lines[table:]]
+    try:
+        path.write_text(newline.join(lines) + newline, encoding="utf-8", newline="")
+    except OSError as e:
+        log.warning("Could not add new settings to %s (%s)", path, e)
 
 
 def _accepts(expected: type, value: object) -> bool:
@@ -84,10 +115,12 @@ def load_config(path: Path | None = None) -> Config:
         path.write_text(_default_text(), encoding="utf-8")
         return Config()
     try:
-        raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))
-    except (OSError, tomllib.TOMLDecodeError) as e:
+        text = path.read_text(encoding="utf-8-sig", newline="")  # keep CRLF, so appended settings match
+        raw = tomllib.loads(text)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         log.warning("Could not read %s (%s); using defaults", path, e)
         return Config()
+    _append_missing(path, text, raw)
     values: dict[str, object] = {}
     for f in dataclasses.fields(Config):
         if f.name not in raw:
@@ -101,7 +134,7 @@ def load_config(path: Path | None = None) -> Config:
 
 
 def _limit(values: dict[str, object], path: Path) -> Config:
-    """Raise timings to their minimums and clamp percentages to 0-100, logging each change."""
+    """Raise timings to their minimums, clamp percentages to 0-100 and opacity to its range, logging each change."""
     for name, floor in MINIMUMS.items():
         value = values.get(name)
         if isinstance(value, int) and value < floor:
@@ -113,6 +146,16 @@ def _limit(values: dict[str, object], path: Path) -> Config:
             clamped = min(max(value, 0), 100)
             log.warning("Limiting %s = %r in %s to %s (allowed 0-100)", name, value, path, clamped)
             values[name] = clamped
+    low, high = OPACITY_RANGE
+    value = values.get("opacity")
+    if isinstance(value, float) and not math.isfinite(value):
+        log.warning("Ignoring opacity = %r in %s: not a number; using the default", value, path)
+        del values["opacity"]
+        value = None
+    if isinstance(value, int | float) and not low <= value <= high:
+        clamped = min(max(float(value), low), high)
+        log.warning("Limiting opacity = %r in %s to %s (allowed %s-%s)", value, path, clamped, low, high)
+        values["opacity"] = clamped
     cfg = Config(**values)
     if cfg.warn_pct > cfg.crit_pct:
         log.warning(
