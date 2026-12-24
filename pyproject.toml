@@ -1,0 +1,125 @@
+[project]
+name = "claude-usage"
+dynamic = ["version"]
+description = "Desktop widget for Claude plan limits and token usage"
+readme = "README.md"
+authors = [{ name = "Basu Chaudhuri" }]
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.14,<3.99"
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.14",
+    "License :: OSI Approved :: MIT License",
+]
+
+dependencies = [
+    # Your package dependencies will be added here. Use `uv add <package>`
+    "pyside6-essentials>=6.12.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/bmanc2000/claude-usage"
+Repository = "https://github.com/bmanc2000/claude-usage"
+Issues = "https://github.com/bmanc2000/claude-usage/issues"
+
+[dependency-groups]
+dev = [
+    # Your dev dependencies will be added here. Use `uv add --dev <package>`
+    "bump-my-version>=1.2.1",
+    "pre-commit>=4.3.0",
+    "pytest>=9.0",
+    "pytest-cov>=7.0.0",
+    "pytest-qt>=4.5.0",
+    "ruff>=0.17.8",
+    "tzdata>=2026.6",
+]
+
+[project.scripts]
+# These will be available as CLI tools once the package is installed
+# using `pip install ...` or `uv tool install ...`
+claude-usage-statusline = "claude_usage.cli_tools.statusline:main"
+
+[project.gui-scripts]
+# Started by pythonw on Windows: no console window.
+claude-usage = "claude_usage.cli_tools.widget_launcher:main"
+
+[build-system]
+requires = ["hatchling>=1.33"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata.hooks.custom]
+# Sets the version from hatch_dynamic_version.build_version, which bump-my-version updates.
+path = "hatch_dynamic_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["claude_usage"]
+
+[tool.hatch.build.targets.sdist]
+# Local agent notes, git-ignored by their own nested .gitignore, which hatch does not read.
+exclude = [".superpowers"]
+
+[tool.pytest]
+# Native TOML table (pytest 9+): options take TOML types, so addopts is a list.
+minversion = "9.0"
+addopts = [
+    "-ra",
+    "-q",
+    "--cov=claude_usage",
+    "--cov-report=html:build/coverage.html",
+    "--cov-report=xml:build/coverage.xml",
+    "--cov-report=term",
+]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+fix = true
+show-fixes = true
+respect-gitignore = true
+exclude = [
+    "build",
+    "dist",
+    ".eggs",
+    "*.egg-info",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".mypy_cache",
+    ".pytest_cache",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+docstring-code-format = true
+
+[tool.ruff.lint]
+select = [
+    "E",  # pycodestyle errors
+    "W",  # pycodestyle warnings
+    "F",  # pyflakes
+    "I",  # isort
+    "B",  # flake8-bugbear
+    "C4", # flake8-comprehensions
+    "UP", # pyupgrade
+    "RUF", # ruff-specific rules
+    "SIM", # flake8-simplify
+    "PTH", # flake8-use-pathlib
+    "PIE", # flake8-pie
+    "DTZ", # flake8-datetimez: no naive datetimes
+    "FURB", # refurb: modern idioms
+    "PERF", # perflint
+    "TC", # flake8-type-checking
+]
+ignore = [
+    "B008", # do not perform function calls in argument defaults
+    "C901", # too complex
+    "UP015",# redundant open modes
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+# Session logs are opened through \\?\ long-path strings with os/open(), which pathlib would not keep,
+# and tests patch ingest's builtin open() to simulate a locked file.
+"claude_usage/ingest.py" = ["PTH"]

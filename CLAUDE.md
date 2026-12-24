@@ -1,0 +1,81 @@
+# claude-usage — working notes
+
+Read `docs/spec.md`, `docs/architecture.md` and `docs/plan.md` first.
+
+## Shape of the project
+
+Started from a uv + Taskfile cookiecutter template; layout: flat `claude_usage/` package, entry points in
+`cli_tools/`:
+
+- `claude-usage` (GUI script, no console): the desktop widget. The entry point is the Qt-free
+  `cli_tools/widget_launcher.py`, which imports `cli_tools/widget.py` so a broken PySide6 still gets a message box.
+- `claude-usage-statusline`: Claude Code's status line command; also saves plan-limit snapshots.
+
+Everything Qt lives under `claude_usage/ui/`, `claude_usage/service.py` and `cli_tools/widget.py`. The rest is Qt-free
+and must stay that way: the status line command must start in well under 300 ms, and `cli_tools/widget_launcher.py`
+must load when PySide6 doesn't.
+
+## Where data lives
+
+- `%LOCALAPPDATA%\claude-usage\` — `usage.db` (SQLite, WAL), `config.toml`, `widget.log`, `state.json`.
+  Tests redirect it with `CLAUDE_USAGE_HOME`.
+- Claude Code's folder `~\.claude\` (or `CLAUDE_CONFIG_DIR`) is only ever read. Tests redirect it with
+  `CLAUDE_CONFIG_DIR`.
+- The OAuth access token in `~\.claude\.credentials.json` is read only by `limits_api.py`, sent only to
+  `api.anthropic.com`, and never logged, printed, or put in an exception message.
+
+## Things that look wrong but aren't
+
+- `tzdata` is a dev dependency only: Python on Windows has no IANA time zone database, and tests use
+  `ZoneInfo("America/Los_Angeles")`.
+- `store.connect` retries the switch to WAL: when two connections open a new file at once, it fails immediately with
+  "database is locked" whatever the busy timeout.
+- The status line prints and flushes before it touches the database or sets up logging, so a slow or broken save never
+  blanks the line.
+- Ingestion rereads a log from offset 0 when it shrank or the byte before the saved offset isn't a newline (the file was
+  replaced). Rereading is safe because messages are upserted by `(message_id, request_id)`.
+- The settings button falls back to Notepad because stock Windows has no app associated with `.toml`.
+- Worker jobs and `sys.excepthook` log errors because the widget runs under `pythonw`, which has no stderr.
+- A failed backup job logs only the exception class name: the message or traceback could quote the access token.
+- `ingest.py` has a per-file ruff ignore for `PTH`: session logs are opened through `\\?\` long-path strings with
+  `os.stat`/`os.walk`/`open()`, and `test_ingest.py` patches `ingest.open` to simulate a locked file. The long-path setup
+  in `test_ingest.py` carries matching `# noqa: PTH…` comments.
+- `tests/test_store.py` builds a naive datetime (`# noqa: DTZ001`) on purpose: the store must reject it.
+- The value dataclasses use `slots=True`, so `Config.warn_pct` on the class is a slot descriptor, not the default. Read
+  defaults from an instance (`Config().warn_pct`) or `dataclasses.fields(Config)`.
+- Imports used only in annotations live under `if TYPE_CHECKING:` (ruff `TC`). That's safe on 3.14 because annotations
+  are evaluated lazily; don't move such a name back out unless it's used at runtime.
+- `cli_tools.widget.main(notify=...)` and `cli_tools.widget_launcher.main(notify=...)` take the startup-error notifier. Tests must always pass one: the default opens a
+  real modal message box, which hangs the test run (even on the offscreen platform).
+- Start at login runs PowerShell by full path and without `-ExecutionPolicy Bypass` on purpose: the flag does nothing for
+  `-Command` and trips security software. Don't add it back.
+- Timing settings below their minimums are raised, not rejected (`config.MINIMUMS`), so a 0 can't spin a timer.
+- `warn_pct`/`crit_pct` defaults are float literals (`60.0`): `load_config` takes each field's type from its default, so
+  an int default would reject `72.5`.
+- The single-instance pipe name includes the Windows user name (`cli_tools.widget.server_name()`): local server names
+  are machine-wide, so a shared name lets one user's launch reach another user's widget. The lock file is already per
+  user, in `%LOCALAPPDATA%`.
+- Per-model windows (`seven_day_*`) that the last successful backup poll since start did not return are dropped
+  (`view_model.current_limits`, `LastPoll`), because the endpoint sends null for a window that went away and nothing is
+  saved for it. The rule uses the set of returned windows, not timestamps: `save_limit_snapshots` skips a repeat within
+  60 s, so a returned window's newest snapshot can predate the poll. A snapshot newer than the poll (status line) is
+  kept; the core windows `five_hour`/`seven_day` are never dropped; before the first successful poll since start (the
+  set lives in memory in `UsageService`), nothing is dropped.
+- `.superpowers/` (local agent notes) is excluded from the sdist in `pyproject.toml`: it is ignored by its own nested
+  `.gitignore`, which hatch doesn't read.
+
+## Backup endpoint, verified 2026-12-23
+
+One real `GET /api/oauth/usage` (headers `Authorization: Bearer …`, `anthropic-beta: oauth-2025-04-20`) → 200.
+
+- Windows are top-level objects: `five_hour`, `seven_day` were populated. `seven_day_opus`, `seven_day_sonnet`,
+  `seven_day_oauth_apps`, `seven_day_cowork`, `seven_day_omelette` and ~25 code-named keys were `null`.
+- Each window: `utilization` (float, **0–100 scale**, e.g. `80.0`), `utilization_precise` (float), `resets_at`
+  (**ISO-8601 string with offset**, e.g. `2026-12-24T08:00:00+00:00`), plus `limit_dollars`, `used_dollars`,
+  `remaining_dollars`, `locked_reason` (all null here).
+- `extra_usage` also has a `utilization` (monthly extra-usage spend %) but **no `resets_at`**; it is not a limit
+  window and the parser must not show it. Same for `limits` (a list), `meter`, `spend`, `seven_day_breakdown`.
+- `meter` carries server thresholds (`warning` 75, `critical` 90). We keep our own 60/85 from the spec.
+- Credentials: `claudeAiOauth.expiresAt` is an int (epoch milliseconds); `subscriptionType` was `team`
+  → "Team plan".
+- The status line's `rate_limits.*.resets_at` is epoch seconds; the endpoint's is an ISO string. Don't mix them up.

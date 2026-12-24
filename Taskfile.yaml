@@ -1,0 +1,274 @@
+version: "3"
+
+vars:
+  module_name: "claude_usage"
+  # The following should be set in all Taskfile.yaml files
+  CI: "{{.CI}}"  # Read from the environment. Will be true in GitHub Actions
+
+tasks:
+  default:
+    desc: "Available tasks"
+    cmds:
+      - task --list
+    silent: true
+
+  dependencies:
+    desc: "Sync the project with the latest changes - create venv, and install dependencies"
+    run: once
+    cmds:
+      - uv sync --all-groups
+      - if [ -e .git ]; then uv run pre-commit install; fi
+
+  update-dependencies:
+    desc: "Update dependencies to latest versions"
+    deps:
+      - dependencies
+    cmds:
+      - uv lock --upgrade
+
+  lint:
+    desc: "Run linter"
+    deps:
+      - dependencies
+    cmds:
+      - uv run ruff check claude_usage tests
+
+  format:
+    desc: "Run code formatter"
+    deps:
+      - dependencies
+    cmds:
+      - uv run ruff format claude_usage tests
+
+  tidy:
+    desc: "Run formatter and linter"
+    deps:
+      - dependencies
+    cmds:
+      - task: format
+      - task: lint
+
+  test:
+    desc: "Run tests"
+    deps:
+      - dependencies
+    cmds:
+      - uv run pytest -vvv
+
+  build:
+    desc: "Build the wheel and sdist into dist/ (runs lint and test first)"
+    deps:
+      - dependencies
+      - lint
+      - test
+    cmds:
+      - |
+        if [ -n "{{.CI}}" ] && [ "{{.CI}}" = "true" ]; then
+          # This cleanup avoids including dev dependencies in CI builds.
+          uv sync --all-groups --no-dev
+        fi
+        uv build --wheel --sdist --no-create-gitignore
+
+  run:
+    desc: "Start the widget from the repo"
+    deps:
+      - dependencies
+    cmds:
+      - uv run python -m claude_usage.cli_tools.widget_launcher
+
+  install:
+    desc: "Install claude-usage and claude-usage-statusline as uv tools"
+    deps:
+      - dependencies
+    cmds:
+      - uv tool install --reinstall .
+
+  check-api:
+    desc: "Call the backup usage endpoint once and print the parsed limit windows (never the token)"
+    deps:
+      - dependencies
+    cmds:
+      - uv run python -m claude_usage.cli_tools.check_api
+
+  pre-commit:
+    desc: "Run pre-commit hooks"
+    deps:
+      - dependencies
+    cmds:
+      - uv run pre-commit run --all-files
+
+  clean:linux:
+    internal: true
+    desc: Clean the project on Linux/Mac
+    platforms: [linux, darwin]
+    cmds:
+      - find . -type d -name '__pycache__' -exec rm -rf {} +
+      - rm -rf .venv
+      - rm -rf dist
+      - rm -rf build
+      - rm -rf logs
+      - rm -rf .coverage
+      - rm -rf .pytest_cache
+      - rm -rf .ruff_cache
+      - rm -rf .pytest*
+      - rm -rf .mypy_cache
+      - rm -rf **/.coverage
+      - rm -rf activate
+
+  clean:windows:
+    internal: true
+    desc: Clean the project on Windows
+    platforms: [windows]
+    cmds:
+      - powershell -Command "foreach (\$dir in @(
+              'dist',
+              'build',
+              '.venv',
+              'logs',
+              '.coverage',
+              '.pytest_cache',
+              '.ruff_cache',
+              'activate',
+              '.mypy_cache'
+            )) { if (Test-Path \$dir) { Remove-Item -Path \$dir -Recurse -Force } }"
+      - powershell -Command "foreach (\$pattern in @(
+              '**/__pycache__',
+              '.pytest*',
+              '**/.coverage'
+            )) { Get-Item -Path \$pattern -ErrorAction Ignore | Remove-Item -Recurse -Force -ErrorAction Ignore }"
+
+  clean:
+    desc: "Clean the project"
+    cmds:
+      - task: clean:linux
+      - task: clean:windows
+
+  bump-version:dev-to-nextdev:
+    desc: "Increment to next dev version - X.Y.Z-devN -> X.Y.Z-devN+1"
+    cmds:
+      - |
+        version=$(task get-version)
+        echo "Current version: $version"
+        if [[ ! "$version" == *"dev"* ]]; then
+          echo "Error: Current version '$version' is not a dev version (e.g., '1.0.0-dev0'). Cannot bump to next dev version."
+          echo "Use 'task bumpversion part=patch' (or major/minor) to bump to next release version first."
+          exit 1
+        fi
+      - uv run bump-my-version bump build
+      - |
+        version=$(task get-version)
+        echo "New version: $version"
+    silent: true
+
+  bump-version:dev-to-prod:
+    desc: "Increment to next release version - X.Y.Z-devN -> X.Y.Z"
+    cmds:
+      - |
+        version=$(task get-version)
+        echo "Current version: $version"
+        if [[ ! "$version" == *"dev"* ]]; then
+          echo "Error: Current version '$version' is not a dev version (e.g., '1.0.0-dev0'). Cannot bump to release version."
+          echo "Use 'task bumpversion part=patch' (or major/minor) to bump to next release version first."
+          exit 1
+        fi
+      - uv run bump-my-version bump release    # First convert to rc version (first bump release)
+      - uv run bump-my-version bump release    # Then convert to release version (second bump release)
+      - |
+        version=$(task get-version)
+        echo "New version: $version"
+    silent: true
+
+  bump-version:prod-to-dev:
+    desc: |
+      Increment to next version dev version from a release version - X.Y.Z -> X.Y.Z+1-dev0.
+      Optionally, specify 'part' (major/minor/patch) to bump the part for the next dev version.
+      E.g. 'part=minor' will bump 1.2.3 -> 1.3.0-dev0.
+    vars:
+      part: '{{.part | default ""}}'
+    cmds:
+      - |
+        version=$(task get-version)
+        echo "Current version: $version"
+        if [[ "$version" == *"dev"* ]]; then
+          echo "Warning: Current version '$version' is already a dev version (e.g., '1.0.0-dev0'). Bumping to next dev version."
+          uv run bump-my-version bump build
+        else
+          if [ -n "{{.part}}" ]; then
+            echo "Bumping release version '$version' to next '{{.part}}' version before converting to dev version."
+            uv run bump-my-version bump {{.part}}
+          else
+            echo "Bumping release version '$version' to next patch version before converting to dev version."
+            uv run bump-my-version bump patch
+          fi
+        fi
+      - |
+        version=$(task get-version)
+        echo "New version: $version"
+    silent: true
+
+  bump-version:custom:
+    desc: |
+      Allow custom version bump. You must specify 'part=[major|minor|patch]'. Bump version has rules about order of bumps.
+      See comments in '.bumpversion.toml' for more details.
+    vars:
+      part: '{{.part}}'
+    cmds:
+      - |
+        if [ -z "{{.part}}" ]; then
+          echo "Error: You must specify 'part' variable with one of 'major', 'minor', or 'patch'."
+          exit 1
+        fi
+      - |
+        version=$(task get-version)
+        echo "Current version: $version"
+      - uv run bump-my-version bump {{.part}}
+      - |
+        version=$(task get-version)
+        echo "New version: $version"
+    silent: true
+
+  get-commit-messages:
+    desc: Get commit messages since last main branch. Could be used for 'CHANGELOG.md'.
+    cmds:
+      - git log $(git merge-base HEAD main)..HEAD --pretty=format:"- %s" | uniq
+    silent: true
+
+  get-version:windows:
+    internal: true
+    platforms: [windows]
+    desc: "Get the current version of the project on Windows"
+    cmds:
+      - powershell -Command "(Get-Content .bumpversion.toml | Select-String 'current_version\s*=\s*\"([^\"]+)\"').Matches[0].Groups[1].Value"
+    silent: true
+
+  get-version:linux:
+    internal: true
+    platforms: [linux, darwin]
+    desc: "Get the current version of the project on Linux"
+    cmds:
+      - echo $(cat .bumpversion.toml | grep "^current_version" | cut -d'"' -f2)
+    silent: true
+
+  get-version:
+    desc: "Get the current version of the project"
+    cmds:
+      - task: get-version:linux
+      - task: get-version:windows
+    silent: true
+
+  get-module-name:
+    desc: "Get the module name (project name)"
+    cmds:
+      - echo "{{.module_name}}"
+    silent: true
+
+  gh:release:
+    desc: |
+      Run the release workflow (release.yml) on main: build, tag v<version> and create a GitHub Release with
+      the wheel and sdist attached. The version must not be a dev version, and the PR must already be merged.
+    vars:
+      sleep: '{{.sleep | default "5"}}'
+    cmds:
+      - gh workflow run release.yml --ref main
+      - sleep {{.sleep}}  # Wait a bit for the run to be registered
+      - gh run list --workflow="release.yml" -b main

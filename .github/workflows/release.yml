@@ -1,0 +1,49 @@
+name: Release
+run-name: Release from ${{ github.ref_name }} by ${{ github.actor }}
+
+on:
+  workflow_dispatch:
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    permissions:
+      contents: write  # to create the tag and the GitHub Release
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10
+
+      - name: Install Task
+        uses: arduino/setup-task@v3
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Read the version
+        id: version
+        shell: bash
+        run: |
+          version=$(task get-version | tr -d '\r')
+          echo "Version: $version"
+          if [[ "$version" == *dev* ]]; then
+            echo "::error::$version is a dev version. Run 'task bump-version:dev-to-prod' and merge that to main first."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Lint, test and build
+        run: task build
+
+      - name: Create the tag and GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: gh release create "v$VERSION" dist/* --title "v$VERSION" --notes-file RELEASE_NOTES.md --target "$GITHUB_SHA"

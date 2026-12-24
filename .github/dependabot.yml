@@ -1,0 +1,22 @@
+---
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "actions/*"
+      - dependency-name: "astral-sh/*"
+      - dependency-name: "arduino/*"
+    groups:
+      gh-actions:
+        patterns:
+          - "actions/*"
+          - "astral-sh/*"
+          - "arduino/*"
+
+  - package-ecosystem: uv
+    directory: "/"
+    schedule:
+      interval: weekly

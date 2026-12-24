@@ -1,0 +1,274 @@
+# Claude Usage
+
+Desktop widget for Claude plan limits and token usage
+
+## Using Claude Usage
+
+Claude Usage is a small Windows desktop widget that shows how close you are to your Claude plan limits (the numbers
+`/usage` shows in Claude Code) and your token usage history. Token counts come from Claude Code's files on this PC: the
+session logs, plus `stats-cache.json` for older days with no logs (those days have no split by token type). The plan
+limits include all your usage, because the server reports them.
+
+![The widget in full view and compact view, with sample data](docs/mockup/widget-actual.png)
+
+### Install
+
+You need:
+
+- Windows 10 or 11.
+- [Claude Code](https://docs.claude.com/en/docs/claude-code/overview), signed in with a Claude Pro, Max, or Team plan.
+  The widget reads Claude Code's files in `%USERPROFILE%\.claude\` (or `CLAUDE_CONFIG_DIR`).
+- [uv](https://docs.astral.sh/uv/getting-started/installation/). uv installs Python 3.14 by itself.
+- [Git for Windows](https://git-scm.com/download/win): uv runs `git` to fetch the repo.
+
+Then run:
+
+```bash
+uv tool install --python 3.14 git+https://github.com/bmanc2000/claude-usage
+```
+
+This installs two commands: `claude-usage` (the widget) and `claude-usage-statusline`. If uv warns that its tool folder
+is not on your `PATH`, run `uv tool update-shell` and open a new terminal. Start the widget with `claude-usage`.
+
+Alternatively, from a clone of this repo (with [Task](https://taskfile.dev/) installed), run `task install`, or
+`task run` to run the widget straight from the repo.
+
+To update, quit the widget first (tray menu, Quit), because Windows locks `claude-usage.exe` while it runs, then run
+`uv tool install --reinstall --python 3.14 git+https://github.com/bmanc2000/claude-usage` (or `task install` again from the clone).
+
+### Set up the status line
+
+The status line is the documented way Claude Code reports your limits, so it is the main source of the 5-hour and weekly
+numbers. Back up `~/.claude/settings.json` (for example to `settings.json.bak-claude-usage`), then add this entry,
+replacing any `statusLine` entry already there:
+
+```json
+"statusLine": {"type": "command", "command": "claude-usage-statusline"}
+```
+
+In a new Claude Code session the line looks like this:
+
+```
+Opus 5.5 ███░░░░░░░ 34% · 5h 23%
+```
+
+It shows the model, how full the context window is, and how much of the 5-hour limit is used (left out when Claude Code
+does not provide it). Each refresh also saves the limits for the widget.
+
+### Where the limit numbers come from
+
+1. **The status line** (documented). It reports only while a Claude Code session is open.
+2. **The backup source**: an undocumented Anthropic endpoint (`https://api.anthropic.com/api/oauth/usage`), called with
+   your existing Claude Code login. It is used when status line data is old, when you click refresh, and to keep
+   per-model weekly rows (such as "Weekly · Opus") current, which only it provides. The access token is only read and
+   sent to that endpoint; it is never refreshed, written, or logged. Because the endpoint is undocumented, it can stop
+   working at any time; status line data keeps working.
+
+To turn the backup source off, set `backup_source = false` in the settings file and restart the widget.
+
+`task check-api` calls the endpoint once and prints the parsed limit windows, never the token. It does so even when
+`backup_source = false`.
+
+### Where your data is
+
+Everything is in `%LOCALAPPDATA%\claude-usage\`:
+
+| File | Contents |
+|---|---|
+| `usage.db` | SQLite database: limit snapshots and token counts (`usage.db-wal` and `usage.db-shm` may sit beside it) |
+| `config.toml` | Your settings, created with defaults the first time the widget runs |
+| `widget.log` | Log file, rotated at 1 MB with three old copies |
+| `state.json` | Window position, compact view, pin, and chart range |
+
+This is the local, not roaming, app data folder, so it is never synced; syncing an open SQLite file can corrupt it.
+History stays in the database after Claude Code deletes old session logs.
+
+### Settings
+
+The ⚙ button opens `config.toml` in the app associated with `.toml` files, or in Notepad if there is none. Changes take
+effect after you restart the widget (tray menu, Quit). A value of the wrong type is ignored and the default is used. The file may be saved as UTF-8 with or without a BOM.
+A value below its minimum is raised to the minimum, and a percentage outside 0–100 is brought into that range; both are
+noted in `widget.log`. If `warn_pct` ends up above `crit_pct`, both go back to their defaults.
+
+| Key | Default | Minimum | Meaning |
+|---|---|---|---|
+| `backup_source` | `true` | — | Ask Anthropic directly for limits when the status line data is old |
+| `ingest_interval_s` | `60` | `10` | Seconds between scans of Claude Code's session logs |
+| `backup_interval_s` | `300` | `60` | Seconds between backup calls while status line data is older than `statusline_fresh_s` |
+| `backup_model_interval_s` | `900` | `60` | Seconds between backup calls while per-model weekly rows are shown |
+| `statusline_fresh_s` | `600` | `60` | Status line data younger than this many seconds counts as fresh |
+| `stale_after_s` | `900` | `60` | Limit data older than this many seconds is marked stale |
+| `warn_pct` | `60.0` | `0` | Bars turn yellow at this percentage (at most 100, and at most `crit_pct`); decimals allowed |
+| `crit_pct` | `85.0` | `0` | Bars turn red at this percentage (at most 100); decimals allowed |
+
+### Using the widget
+
+- **Move** it by dragging the title bar. Its position, view, pin, and chart range are remembered.
+- **Pin** (📌) keeps it on top of other windows. **Refresh** (⟳) reads the logs and, if enabled, calls the backup source.
+- **Compact view:** double-click the title bar to show only the 5-hour and weekly rows; double-click again, or click ⤢,
+  to go back.
+- **Close** (✕) hides the widget to the tray. Click the tray icon to show or hide it. The tray menu has Show, Refresh,
+  Start at login (off by default), and Quit.
+- **Chart:** choose 7D, 30D, or 90D. Hover over a bar for the day's total and, when known, the split by token type.
+- **Stale data:** the dot in the footer is green when limit data is current and yellow when it is older than 15 minutes
+  (`stale_after_s`). A limit whose reset time has passed shows "reset — waiting for new data".
+- **"backup unavailable"** at the end of the footer means the last backup call failed while its data is needed. Hover over it for the reason.
+- **"Couldn't refresh — see widget.log"** in the footer, with a red dot, means the widget failed to read its database
+  three times in a row, for example because `usage.db` is damaged. The numbers above it are from the last good read, and
+  `widget.log` has the error. To start over, quit the widget and move `usage.db` (with `usage.db-wal` and
+  `usage.db-shm`) out of the data folder; Claude Code's files are read again on the next start, but history they no
+  longer hold is lost.
+
+### Troubleshooting
+
+- **A "Claude usage" message box says the widget couldn't start.** It names the error and the log file. The full
+  details are in `%LOCALAPPDATA%\claude-usage\widget.log` (older copies are `widget.log.1` to `widget.log.3`). Common
+  causes are a broken install (for example the Qt libraries won't load: quit any running widget and reinstall, see
+  [Install](#install)) or a data folder you can't write to. The widget exits after you close the box.
+- **Nothing appears when you start it.** A widget may already be running, hidden to the tray: a second launch only brings
+  the first one forward. Look for the tray icon (it may be in the overflow area, ^).
+- **Start at login doesn't stay checked.** Turning it on creates `Claude usage.lnk` in your Startup folder
+  (`shell:startup`) with Windows PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, no special
+  flags). If that is blocked, the reason is in `widget.log`; you can also create the shortcut by hand, pointing at
+  `claude-usage.exe` (`where claude-usage` shows its path).
+- **Installing or updating fails with "Access is denied" or "file in use".** Quit the widget first (tray menu, Quit).
+
+### Uninstall
+
+1. Turn off Start at login in the tray menu (or delete `Claude usage.lnk` from the Startup folder, `shell:startup`),
+   then choose Quit.
+2. Remove the `statusLine` entry from `~/.claude/settings.json`, or restore the previous one from your backup
+   (`~/.claude/settings.json.bak-claude-usage`).
+3. Run `uv tool uninstall claude-usage`.
+4. Delete `%LOCALAPPDATA%\claude-usage\` if you do not want to keep your history.
+
+## Developing in This Repo
+
+- [Prerequisites](#prerequisites)
+- [Available Taskfile Commands](#available-taskfile-commands)
+- [Development Workflow](#development-workflow)
+- [Releases](#releases)
+- [Version Management](#version-management)
+
+### Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) for Python, the virtual environment, and dependencies.
+- [Task](https://taskfile.dev/) to run the commands below.
+- [pre-commit](https://pre-commit.com/). It is a dev dependency, and `task dependencies` installs the git hooks.
+- Optionally the [GitHub CLI](https://cli.github.com/) (`gh`) for `task gh:release`.
+
+Run `task dependencies` once after cloning.
+
+### Available Taskfile Commands
+
+The details of each command are in [`Taskfile.yaml`](./Taskfile.yaml).
+
+**Default task**
+- **`task`** or **`task default`** or **`task --list`**: Show available tasks
+
+**Build tasks**
+- **`task dependencies`**: Sync the project - create the venv, install dependencies and the pre-commit hooks
+- **`task update-dependencies`**: Upgrade the locked dependencies (`uv lock --upgrade`)
+- **`task lint`**: Run linter (ruff check)
+- **`task format`**: Run code formatter (ruff format)
+- **`task tidy`**: Run the formatter, then the linter
+- **`task test`**: Run tests using pytest
+- **`task build`**: Build the wheel and sdist into `dist/` (runs lint and test first)
+- **`task pre-commit`**: Run pre-commit hooks on all files
+- **`task clean`**: Clean the project (remove build artifacts, cache files, etc.)
+
+**Widget tasks**
+- **`task run`**: Start the widget from the repo
+- **`task install`**: Install `claude-usage` and `claude-usage-statusline` as uv tools
+- **`task check-api`**: Call the backup usage endpoint once and print the parsed limit windows (never the token)
+
+**Project info tasks**
+- **`task get-commit-messages`**: Get commit messages since the last main branch (useful for release notes)
+- **`task get-version`**: Get the current version of the project
+- **`task get-module-name`**: Get the module name (project name)
+
+**Version management tasks**
+- **`task bump-version:dev-to-prod`**: Increment to next release version - X.Y.Z-devN -> X.Y.Z
+- **`task bump-version:dev-to-nextdev`**: Increment to next dev version - X.Y.Z-devN -> X.Y.Z-devN+1
+- **`task bump-version:prod-to-dev`**: Increment to next dev version from a release version - X.Y.Z -> X.Y.Z+1-dev0. Use optional arg `part=(major/minor)` to bump a major or minor instead of patch component.
+- **`task bump-version:custom part=(major|minor|patch)`**: Custom version bump, with *required* arg `part`. Bump version has rules about order of bumps. See the comments at the bottom of [`.bumpversion.toml`](.bumpversion.toml) for more details.
+
+**Release task (GitHub CLI)**
+- **`task gh:release`**: Run the [`Release`](.github/workflows/release.yml) workflow on `main`. Requires the PR to be merged to `main` first.
+
+### Development Workflow
+
+This assumes you have cloned the repo and are up to date on the `main` branch.
+
+1. Create a branch for local development, and make sure the version is a **dev** version (see
+   [Version Management](#version-management)).
+    ```bash
+    git checkout -b feature/<branch-name>
+    ```
+
+2. Make changes and commit them. The pre-commit hooks run ruff and a few file checks. Pull requests and pushes to
+   `main` run the [`Lint-Test-Build`](.github/workflows/lint-test-build.yml) workflow on Windows.
+
+3. When the changes are ready for a PR:
+    - Update [RELEASE_NOTES.md](RELEASE_NOTES.md) with a list of changes, replacing the previous release's. It becomes
+      the GitHub Release notes.
+    - Push the branch and create a PR.
+    - Before a release, bump the version to a release version and commit (see [Version Management](#version-management)).
+    - Merge the PR.
+
+### Releases
+
+The [`Release`](.github/workflows/release.yml) workflow runs on `main` only and only when started by hand. It refuses a
+dev version, runs `task build`, then creates the tag `v<version>` and a GitHub Release with the wheel and sdist from
+`dist/` attached and `RELEASE_NOTES.md` as its notes. Start it in either way:
+
+- In the GitHub UI: open the workflow under the repo's **Actions** tab, click **Run workflow**, keep the branch `main`,
+  and click the green **Run workflow** button.
+- From a clone, with the GitHub CLI installed:
+
+    ```bash
+    task gh:release
+    ```
+
+### Version Management
+
+Use the Taskfile commands for version management. This is the simple workflow, so it skips the release candidate (rc) versions.
+
+#### Prepare next development version after a release
+
+```bash
+# X.Y.Z -> X.Y.Z+1-dev0 - Bump patch
+task bump-version:prod-to-dev
+# or
+task bump-version:prod-to-dev part=patch
+
+# X.Y.Z -> X.Y+1.0-dev0 - Bump minor
+task bump-version:prod-to-dev part=minor
+
+# X.Y.Z -> X+1.0.0-dev0 - Bump major
+task bump-version:prod-to-dev part=major
+```
+
+#### Increment a dev version
+
+```bash
+# X.Y.Z-devN -> X.Y.Z-devN+1
+task bump-version:dev-to-nextdev
+```
+
+#### Prepare for **release**
+
+```bash
+# X.Y.Z-devN -> X.Y.Z
+task bump-version:dev-to-prod
+```
+
+Note - if you get any errors with the manual version management, directly reset the values in [`.bumpversion.toml`](.bumpversion.toml), [`hatch_dynamic_version.py`](hatch_dynamic_version.py) and [`claude_usage/version.py`](claude_usage/version.py).
+
+## Authors
+
+- Basu Chaudhuri
+
+## License
+
+MIT — see [LICENSE](LICENSE).
