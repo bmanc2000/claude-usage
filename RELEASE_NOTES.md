@@ -1,4 +1,4 @@
-# 1.0.3-dev0
+# 1.0.3
 
 ## Added
 - One-line installer: `irm https://github.com/bmanc2000/claude-usage/releases/latest/download/install.ps1 | iex`
