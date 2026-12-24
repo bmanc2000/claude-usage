@@ -491,4 +491,4 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 - [x] **Step 2: Compact view button** (⤡) in the title bar, hidden in compact view; title bar tooltip mentions double-click.
 - [x] **Step 3: Automatic dev bump**: the Release workflow bumps `main` to the next dev version after a release (input `next_dev_version`, patch by default) and pushes it; release notes are the top `RELEASE_NOTES.md` section only (`scripts/release_notes.py`, also run by the bump tasks).
 - [x] **Step 4: Docs**: README, architecture, release notes.
-- [ ] **Step 5: Release 1.0.1** with the workflow; confirm `main` moves to `1.0.2-dev0`; reinstall locally from the 1.0.1 wheel.
+- [x] **Step 5: Release 1.0.1** with the workflow; confirm `main` moves to `1.0.2-dev0`; reinstall locally from the 1.0.1 wheel. *(Done: v1.0.1 released, bot commit bumped `main` to `1.0.2-dev0`, 1.0.1 installed and started from the Startup shortcut.)*
