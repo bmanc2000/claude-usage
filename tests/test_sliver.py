@@ -115,10 +115,11 @@ def test_days_follow_the_measure(real_fonts):
 )
 def test_every_text_stays_in_its_gadget_beside_the_others(real_fonts, vertical, measure, today):
     keys = ("five_hour", "seven_day", "seven_day_sonnet", "seven_day_oauth_apps")
-    # Every hour of the day, so the widest time is there in any time zone.
-    resets = [timedelta(hours=23, minutes=59), *(timedelta(days=5, hours=h, minutes=30) for h in range(24))]
+    # Every hour of a week, so the widest day and time are there in any time zone.
+    resets = [timedelta(hours=23, minutes=59), *(timedelta(hours=h, minutes=30) for h in range(24, 8 * 24))]
+    rows = [(keys[1], r) for r in resets] + [(k, resets[0]) for k in keys]
     v = view(
-        [limit(k, 100.0, "bad", s, r) for k in keys for r in resets for s in ("fresh", "stale")],
+        [limit(k, 100.0, "bad", s, r) for k, r in rows for s in ("fresh", "stale")],
         days=[today],
     )
     # A gadget is drawn from the first limit with its key, so look at each limit alone.
