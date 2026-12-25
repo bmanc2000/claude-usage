@@ -29,6 +29,13 @@ def _count(value: object) -> int | None:
     return value if type(value) is int and 0 <= value <= _MAX_TOKENS else None
 
 
+def _cache_write_1h(usage: dict[str, object], cache_write: int) -> int | None:
+    """The part of the cache writes kept for an hour, or None if the log doesn't say."""
+    detail = usage.get("cache_creation")
+    tokens = _count(detail.get("ephemeral_1h_input_tokens")) if isinstance(detail, dict) else None
+    return None if tokens is None else min(tokens, cache_write)
+
+
 def _text(value: object) -> str | None:
     """``value`` if it is a non-empty string, else None."""
     return value if isinstance(value, str) and value else None
@@ -63,6 +70,8 @@ def parse_line(line: str, project: str) -> MessageUsage | None:
     ts = _timestamp(record.get("timestamp"))
     if not isinstance(usage, dict) or not (message_id and request_id and model and ts) or model.startswith("<"):
         return None
+    cache_write = _count(usage.get("cache_creation_input_tokens")) or 0
+    speed = _text(usage.get("speed"))
     return MessageUsage(
         message_id=message_id,
         request_id=request_id,
@@ -72,7 +81,9 @@ def parse_line(line: str, project: str) -> MessageUsage | None:
         input_tokens=_count(usage.get("input_tokens")) or 0,
         output_tokens=_count(usage.get("output_tokens")) or 0,
         cache_read_tokens=_count(usage.get("cache_read_input_tokens")) or 0,
-        cache_write_tokens=_count(usage.get("cache_creation_input_tokens")) or 0,
+        cache_write_tokens=cache_write,
+        cache_write_1h_tokens=_cache_write_1h(usage, cache_write),
+        fast=None if speed is None else speed == "fast",
     )
 
 

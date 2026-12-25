@@ -4,18 +4,19 @@ import sqlite3
 import threading
 import time
 from contextlib import closing
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from claude_usage.models import FAMILIES, LimitSnapshot, MessageUsage
+from claude_usage.models import LimitSnapshot, MessageUsage
 from claude_usage.store import (
     SCHEMA_VERSION,
     ApiStatus,
     IngestState,
+    UsageRow,
     connect,
-    daily_tokens,
     get_api_status,
     get_ingest_state,
     latest_capture,
@@ -25,12 +26,12 @@ from claude_usage.store import (
     set_ingest_state,
     upsert_backfill,
     upsert_messages,
+    usage_by_day,
 )
 
 T0 = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
 NAIVE = datetime(2026, 12, 23, 12, 0)  # noqa: DTZ001  naive on purpose: the store must reject it
 LA = ZoneInfo("America/Los_Angeles")
-ZERO_TYPES = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
 
 
 @pytest.fixture
@@ -53,7 +54,7 @@ def count(conn, table):
 
 def test_connect_creates_schema_and_wal(conn):
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 3
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     assert conn.execute("PRAGMA busy_timeout").fetchone()[0] == 5000
     assert conn.row_factory is sqlite3.Row
@@ -62,7 +63,7 @@ def test_connect_creates_schema_and_wal(conn):
     assert expected | {"ingest_file", "api_status"} <= names
 
 
-def test_v1_database_migrates_to_v2(tmp_path):
+def test_v1_database_migrates_to_latest(tmp_path):
     from claude_usage import store
 
     path = tmp_path / "v1.db"
@@ -74,10 +75,32 @@ def test_v1_database_migrates_to_v2(tmp_path):
             "INSERT INTO message_usage VALUES ('m', 'r', ?, 'claude-opus-5-5', 'p', 1, 2, 3, 4)", (T0.isoformat(),)
         )
     with closing(connect(path)) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert c.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         index = c.execute("SELECT sql FROM sqlite_master WHERE name = 'message_usage_ts'").fetchone()
-        assert index is not None and "message_usage(ts)" in index[0].replace(" ", "")
+        assert index is not None and "message_usage(ts," in "".join(index[0].split())
         assert count(c, "message_usage") == 1
+
+
+def test_v2_database_migrates_to_v3_keeping_messages(tmp_path):
+    from claude_usage import store
+
+    path = tmp_path / "v2.db"
+    with closing(sqlite3.connect(path, isolation_level=None)) as raw:
+        for statement in ";".join(store.MIGRATIONS[:2]).split(";"):
+            raw.execute(statement)
+        raw.execute("PRAGMA user_version = 2")
+        raw.execute(
+            "INSERT INTO message_usage VALUES ('m1', 'r1', ?, 'claude-opus-5-5', 'proj', 1, 2, 3, 4)",
+            (T0.isoformat(),),
+        )
+        raw.execute("INSERT INTO ingest_file VALUES ('a.jsonl', 10, 1.5, 10)")
+    with closing(connect(path)) as c:
+        row = c.execute("SELECT * FROM message_usage").fetchone()
+        assert tuple(row)[5:] == (1, 2, 3, 4, None, None)
+        assert get_ingest_state(c, "a.jsonl") is None  # so the log is read again
+        upsert_messages(c, [replace(msg(), cache_write_1h_tokens=3, fast=True)])
+        row = c.execute("SELECT * FROM message_usage").fetchone()
+        assert (row["cache_write_1h_tokens"], row["fast"]) == (3, 1)
 
 
 def test_connect_defaults_to_data_dir(tmp_home):
@@ -189,7 +212,12 @@ def test_ingest_state_roundtrip(conn):
     assert get_ingest_state(conn, "a.jsonl") == IngestState("a.jsonl", 20, 2.5, 20)
 
 
-def test_daily_tokens_local_day_buckets(conn):
+def totals(day):
+    """Tokens by model, and whether they come from the backfill."""
+    return {r.model: r.total for r in day.messages} | day.backfill, bool(day.backfill)
+
+
+def test_usage_by_day_local_day_buckets(conn):
     upsert_messages(
         conn,
         [
@@ -197,38 +225,78 @@ def test_daily_tokens_local_day_buckets(conn):
             msg(mid="b", ts=datetime(2026, 12, 23, 8, 1, tzinfo=UTC), model="claude-haiku-4-5"),
         ],
     )
-    first, second = daily_tokens(conn, date(2026, 12, 22), date(2026, 12, 23), tz=LA)
+    first, second = usage_by_day(conn, date(2026, 12, 22), date(2026, 12, 23), tz=LA)
     assert first.day == date(2026, 12, 22)
-    assert first.by_family == dict.fromkeys(FAMILIES, 0) | {"Opus": 10}
-    assert first.by_type == {"input": 1, "output": 2, "cache_read": 3, "cache_write": 4}
+    assert first.messages == [UsageRow("claude-opus-5-5", False, False, 1, 2, 3, 4, 0)]
     assert second.day == date(2026, 12, 23)
-    assert second.by_family == dict.fromkeys(FAMILIES, 0) | {"Haiku": 10}
+    assert totals(second) == ({"claude-haiku-4-5": 10}, False)
 
 
-def test_daily_tokens_backfill_only_for_empty_days(conn):
+def test_usage_by_day_backfill_only_for_empty_days(conn):
     d1, d2 = date(2026, 12, 1), date(2026, 12, 2)
     upsert_backfill(conn, {(d1, "claude-sonnet-5-6"): 100, (d1, "claude-sonnet-4"): 1, (d2, "claude-opus-5-5"): 999})
     upsert_messages(conn, [msg(ts=datetime(2026, 12, 2, 12, tzinfo=UTC))])
-    first, second = daily_tokens(conn, d1, d2, tz=UTC)
-    assert first.by_family == dict.fromkeys(FAMILIES, 0) | {"Sonnet": 101}
-    assert first.by_type is None
-    assert second.by_family == dict.fromkeys(FAMILIES, 0) | {"Opus": 10}
-    assert second.by_type is not None
+    first, second = usage_by_day(conn, d1, d2, tz=UTC)
+    assert totals(first) == ({"claude-sonnet-5-6": 100, "claude-sonnet-4": 1}, True)
+    assert totals(second) == ({"claude-opus-5-5": 10}, False)
 
 
 def test_upsert_backfill_keeps_days_missing_from_later_loads(conn):
     d1, d2 = date(2026, 12, 1), date(2026, 12, 2)
     upsert_backfill(conn, {(d1, "claude-opus-5-5"): 5, (d2, "claude-opus-5-5"): 6})
     upsert_backfill(conn, {(d2, "claude-opus-5-5"): 7})
-    first, second = daily_tokens(conn, d1, d2, tz=UTC)
-    assert (first.by_family["Opus"], second.by_family["Opus"]) == (5, 7)
+    first, second = usage_by_day(conn, d1, d2, tz=UTC)
+    assert [sum(d.backfill.values()) for d in (first, second)] == [5, 7]
 
 
-def test_daily_tokens_zero_fills_range(conn):
+def test_usage_by_day_has_every_day(conn):
     d = date(2026, 12, 1)
-    days = daily_tokens(conn, d, d + timedelta(days=6))
+    days = usage_by_day(conn, d, d + timedelta(days=6))
     assert [x.day for x in days] == [d + timedelta(days=i) for i in range(7)]
-    assert all(x.by_family == dict.fromkeys(FAMILIES, 0) and x.by_type == ZERO_TYPES for x in days)
+    assert all(totals(x) == ({}, False) for x in days)
+
+
+def test_usage_by_day_groups_by_what_decides_the_price(conn):
+    haiku = msg(model="claude-haiku-5-5", tokens=(1, 5, 0, 99_999))
+    upsert_messages(
+        conn,
+        [
+            haiku,
+            replace(haiku, message_id="m2", cache_write_1h_tokens=9, fast=False),
+            replace(haiku, message_id="m3", cache_read_tokens=1),  # 100,001 tokens of prompt
+            replace(haiku, message_id="m4", fast=True),
+        ],
+    )
+    (day,) = usage_by_day(conn, T0.date(), T0.date(), tz=UTC)
+    model = "claude-haiku-5-5"
+    assert sorted(day.messages, key=lambda r: (r.long_prompt, r.fast)) == [
+        UsageRow(model, False, False, 2, 10, 0, 199_998, 9),
+        UsageRow(model, False, True, 1, 5, 0, 99_999, 0),
+        UsageRow(model, True, False, 1, 5, 1, 99_999, 0),
+    ]
+    assert day.backfill == {}
+
+
+@pytest.mark.parametrize(
+    ("zone", "day"),
+    [
+        ("Asia/Kathmandu", date(2026, 12, 23)),  # +5:45
+        ("Asia/Kolkata", date(2026, 12, 23)),  # +5:30
+        ("Pacific/Kiritimati", date(2026, 12, 23)),  # +14
+        ("America/Los_Angeles", date(2026, 3, 8)),  # 23 hours long
+        ("America/Los_Angeles", date(2026, 11, 1)),  # 25 hours long
+        ("America/Havana", date(2026, 3, 8)),  # midnight doesn't exist
+        ("America/Havana", date(2026, 11, 1)),  # midnight happens twice
+    ],
+)
+def test_usage_by_day_edges_match_the_local_date(conn, zone, day):
+    tz = ZoneInfo(zone)
+    noon = datetime(day.year, day.month, day.day, 12, tzinfo=tz).astimezone(UTC)
+    times = [noon + timedelta(minutes=15 * i, microseconds=us) for i in range(-120, 120) for us in (-1, 0, 1)]
+    upsert_messages(conn, [msg(mid=f"m{i}", ts=ts, tokens=(1, 0, 0, 0)) for i, ts in enumerate(times)])
+    days = usage_by_day(conn, day - timedelta(days=1), day + timedelta(days=1), tz)
+    for d in days:
+        assert sum(r.input for r in d.messages) == sum(ts.astimezone(tz).date() == d.day for ts in times)
 
 
 def test_api_status_roundtrip(conn):

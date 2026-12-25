@@ -7,15 +7,17 @@ import pytest
 
 from claude_usage import store
 from claude_usage.config import Config
-from claude_usage.models import LimitSnapshot, MessageUsage
+from claude_usage.models import LimitSnapshot, MessageUsage, Split, Usage
 from claude_usage.view_model import (
     LastPoll,
-    Tiles,
     bar_color,
     build_view,
+    empty_view,
     format_age,
+    format_cost,
     format_reset,
     format_tokens,
+    share,
     window_label,
 )
 
@@ -62,6 +64,48 @@ def row(conn, key="five_hour"):
 )
 def test_format_tokens(n, s):
     assert format_tokens(n) == s
+
+
+@pytest.mark.parametrize(
+    "dollars,s",
+    [
+        (0, "$0"),
+        (0.0001, "<$0.01"),
+        (0.0099, "<$0.01"),
+        (0.01, "$0.01"),
+        (0.42, "$0.42"),
+        (9.8, "$9.80"),
+        (9.994, "$9.99"),
+        (9.996, "$10"),
+        (47.3, "$47"),
+        (999.6, "$1,000"),
+        (1234.4, "$1,234"),
+        (9999.4, "$9,999"),
+        (9999.6, "$10.0K"),
+        (12_345, "$12.3K"),
+        (999_960, "$1.0M"),
+    ],
+)
+def test_format_cost(dollars, s):
+    assert format_cost(dollars) == s
+
+
+@pytest.mark.parametrize(
+    "part,whole,s",
+    [
+        (26, 100, "26%"),
+        (1, 3, "33%"),
+        (0.001, 100, "<1%"),
+        (0.9, 100, "<1%"),
+        (1, 100, "1%"),
+        (0, 100, "0%"),
+        (0, 0, "0%"),
+        (5, 0, "0%"),
+        (7, 7, "100%"),
+    ],
+)
+def test_share(part, whole, s):
+    assert share(part, whole) == s
 
 
 @pytest.mark.parametrize(
@@ -133,14 +177,11 @@ def test_empty_db_view(conn):
     for r in v.limits:
         assert (r.state, r.used_pct, r.color, r.reset_text) == ("empty", None, "ok", EMPTY_TEXT)
         assert (r.source, r.captured_at) == (None, None)
-    assert v.tiles == Tiles(0, 0, 0)
-    assert v.footer_limits == "No limit data yet"
-    assert v.footer_tokens == "Tokens · not read yet"
+    assert v.tokens_read_at is None
     assert v.backup_error is None
     assert v.plan is None
-    assert not v.stale
-    assert len(v.days) == 30
-    assert v.days[-1].day == date(2026, 12, 23)
+    assert v.usage_days[-1].day == date(2026, 12, 23)
+    assert v == empty_view(NOW, TZ)
 
 
 def test_fresh_row(conn):
@@ -150,6 +191,7 @@ def test_fresh_row(conn):
     assert r.reset_text == "Resets in 2h 14m · 11:32 AM"
     assert r.captured_at == NOW - timedelta(minutes=3)
     assert (r.label, r.short_label) == ("Current session (5-hour)", "5-hour")
+    assert r.resets_at == NOW + timedelta(hours=2, minutes=14)
 
 
 def test_missing_reset_time_gives_no_reset_text(conn):
@@ -164,7 +206,6 @@ def test_stale_after_15_min(conn, age, state):
     v = view(conn)
     r = v.limits[0]
     assert (r.state, r.used_pct, r.color) == (state, 90.0, "bad")
-    assert v.stale is (state == "stale")
 
 
 def test_reset_passed_hides_pct(conn):
@@ -175,32 +216,12 @@ def test_reset_passed_hides_pct(conn):
     v = view(conn)
     r = v.limits[0]
     assert (r.state, r.used_pct, r.color, r.reset_text) == ("reset", None, "ok", RESET_TEXT)
-    assert not v.stale
-    assert v.footer_limits == "Limits from status line · 1h ago"
 
 
 def test_row_order(conn):
     windows = ["seven_day_sonnet", "seven_day", "five_hour", "seven_day_opus"]
     store.save_limit_snapshots(conn, [snap(w) for w in windows])
     assert [r.key for r in view(conn).limits] == ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"]
-
-
-@pytest.mark.parametrize("source,name", [("statusline", "status line"), ("api", "backup")])
-def test_limits_footer_uses_oldest_capture(conn, source, name):
-    other = "api" if source == "statusline" else "statusline"
-    store.save_limit_snapshots(
-        conn,
-        [
-            snap("five_hour", age=timedelta(minutes=20), source=source),
-            snap("seven_day", age=timedelta(minutes=3), source=other),
-        ],
-    )
-    assert view(conn).footer_limits == f"Limits from {name} · 20 min ago"
-
-
-def test_limits_footer_ignores_empty_rows(conn):
-    store.save_limit_snapshots(conn, [snap("seven_day", age=timedelta(minutes=3))])
-    assert view(conn).footer_limits == "Limits from status line · 3 min ago"
 
 
 def test_stale_row_shows_its_age(conn):
@@ -216,38 +237,6 @@ def test_stale_row_shows_its_age(conn):
     assert rows["five_hour"].reset_text == "Resets in 2h 14m · 11:32 AM · 47 min old"
     assert rows["seven_day"].reset_text == "2h old"
     assert rows["seven_day_opus"].reset_text == "Resets in 2h 0m · 11:18 AM"
-
-
-def test_tokens_footer_and_plan(conn):
-    v = view(conn, plan="Max", last_ingest=NOW - timedelta(seconds=75))
-    assert v.footer_tokens == "Tokens · 1 min ago"
-    assert v.plan == "Max"
-
-
-def test_tiles_local_days(conn):
-    midnight = datetime(2026, 12, 23, tzinfo=TZ)
-    store.upsert_messages(
-        conn,
-        [message(1, midnight - timedelta(minutes=1), 100), message(2, midnight + timedelta(minutes=1), 7)],
-    )
-    assert view(conn).tiles == Tiles(today=7, week=107, month=107)
-
-
-def test_tiles_window_edges(conn):
-    noon = datetime(2026, 12, 23, 12, 0, tzinfo=TZ)
-    ages = {6: 1, 7: 10, 29: 100, 30: 1000}
-    store.upsert_messages(conn, [message(d, noon - timedelta(days=d), t) for d, t in ages.items()])
-    assert view(conn).tiles == Tiles(today=0, week=1, month=111)
-
-
-@pytest.mark.parametrize("range_days", [7, 90])
-def test_range_changes_days_not_tiles(conn, range_days):
-    store.upsert_backfill(conn, {(date(2026, 12, 3), "claude-opus-5-5"): 50})  # 20 days ago
-    v = view(conn, range_days=range_days)
-    assert len(v.days) == range_days
-    assert v.days[0].day == date(2026, 12, 23) - timedelta(days=range_days - 1)
-    assert v.days[-1].day == date(2026, 12, 23)
-    assert v.tiles == Tiles(0, 0, 50)
 
 
 def test_backup_error_surfaces(conn):
@@ -281,9 +270,7 @@ def _fresh_core(conn):
 def test_old_backup_error_hidden_while_core_rows_are_fresh(conn):
     _fresh_core(conn)
     store.record_api_status(conn, NOW - timedelta(hours=3), "Login token expired")
-    v = view(conn)
-    assert v.backup_error is None
-    assert v.footer_limits == "Limits from status line · just now"
+    assert view(conn).backup_error is None
 
 
 def test_recent_backup_error_shown_even_with_fresh_core_rows(conn):
@@ -314,7 +301,6 @@ def test_model_row_the_last_successful_poll_did_not_return_is_hidden(conn):
     polled = LastPoll(NOW - timedelta(minutes=3), frozenset({"five_hour", "seven_day"}))
     v = view(conn, last_poll=polled)
     assert [r.key for r in v.limits] == ["five_hour", "seven_day"]
-    assert not v.stale
 
 
 def test_model_row_the_last_successful_poll_returned_is_shown_even_if_older(conn):
@@ -340,3 +326,109 @@ def test_core_rows_the_last_successful_poll_did_not_return_stay(conn):
     store.save_limit_snapshots(conn, [snap("seven_day", age=timedelta(hours=2))])
     polled = LastPoll(NOW - timedelta(minutes=3), frozenset({"five_hour"}))
     assert next(r for r in view(conn, last_poll=polled).limits if r.key == "seven_day").state == "stale"
+
+
+def usage_message(n, model, tokens=(0, 0, 0, 0), age=timedelta(0), **kwargs):
+    """``tokens`` are input, output, cache read and cache write."""
+    return MessageUsage(f"u{n}", f"r{n}", NOW - age, model, "p", *tokens, **kwargs)
+
+
+def test_usage_of_an_empty_database(conn):
+    v = view(conn)
+    assert v.today == v.week == v.month == Usage()
+    assert len(v.usage_days) == 90
+    assert v.now == NOW
+
+
+def test_usage_cost_by_type_and_family(conn):
+    m = 1_000_000
+    store.upsert_messages(
+        conn,
+        [
+            usage_message(1, "claude-opus-5-6", (m, m, 10 * m, 2 * m), cache_write_1h_tokens=m),
+            usage_message(2, "claude-haiku-4-5", (m, 0, 0, 0)),
+            usage_message(3, "claude-opus-5-5", (0, m, 0, 0), fast=True),
+        ],
+    )
+    today = view(conn).today
+    assert today.tokens == Split(input=2 * m, output=2 * m, cache_write=2 * m, cache_read=10 * m)
+    assert today.cost.input == pytest.approx(4 + 1)
+    assert today.cost.output == pytest.approx(20 + 40)
+    assert today.cost.cache_write == pytest.approx(5 + 8)
+    assert today.cost.cache_read == pytest.approx(2)
+    assert list(today.by_family) == ["Opus", "Haiku"]
+    assert today.by_family["Opus"] == (15 * m, pytest.approx(79))
+    assert today.by_family["Haiku"] == (m, pytest.approx(1))
+    assert (today.untyped_tokens, today.unpriced_tokens, today.guessed_tokens) == (0, 0, 0)
+
+
+def test_cache_writes_of_unknown_duration_cost_the_5_minute_price(conn):
+    store.upsert_messages(conn, [usage_message(1, "claude-opus-5-6", (0, 0, 0, 1_000_000))])
+    assert view(conn).today.cost.cache_write == pytest.approx(5)
+
+
+def test_haiku_prompt_length_is_judged_per_message(conn):
+    store.upsert_messages(
+        conn,
+        [
+            usage_message(1, "claude-haiku-5-5", (100_000, 0, 0, 0)),
+            usage_message(2, "claude-haiku-5-5", (100_000, 0, 0, 0)),
+            usage_message(3, "claude-haiku-5-5", (1, 0, 100_000, 0)),
+        ],
+    )
+    cost = view(conn).today.cost
+    assert cost.input == pytest.approx((200_000 * 0.10 + 0.50) / 1e6)
+    assert cost.cache_read == pytest.approx(0.05 * 0.1)
+
+
+def test_guessed_and_unpriced_tokens(conn):
+    store.upsert_messages(
+        conn,
+        [
+            usage_message(1, "claude-opus-9", (1, 2, 3, 4)),
+            usage_message(2, "gpt-x", (5, 0, 0, 0)),
+            usage_message(3, "claude-mythos-5-2", (1_000_000, 0, 0, 0)),
+        ],
+    )
+    today = view(conn).today
+    assert (today.guessed_tokens, today.unpriced_tokens) == (10, 5)
+    assert today.by_family["Other"] == (1_000_005, pytest.approx(8))
+
+
+def test_backfilled_days_have_tokens_without_types_or_cost(conn):
+    day = date(2026, 12, 20)
+    store.upsert_backfill(conn, {(day, "claude-sonnet-5-6"): 40, (day, "claude-opus-5-5"): 2})
+    v = view(conn)
+    expected = Usage(untyped_tokens=42, by_family={"Opus": (2, 0.0), "Sonnet": (40, 0.0)})
+    assert v.usage_days[-4].day == day
+    assert v.usage_days[-4].usage == v.week == v.month == expected
+    assert v.week.total_tokens == 42
+    assert v.today.total_tokens == 0
+
+
+def test_usage_periods_and_days(conn):
+    ages = {0: 1, 6: 10, 7: 100, 29: 1000, 30: 10_000, 89: 100_000, 90: 1_000_000}
+    store.upsert_messages(
+        conn,
+        [usage_message(d, "claude-opus-5-6", (n, 0, 0, 0), timedelta(days=d)) for d, n in ages.items()],
+    )
+    v = view(conn)
+    assert [u.total_tokens for u in (v.today, v.week, v.month)] == [1, 11, 1111]
+    assert sum(d.usage.total_tokens for d in v.usage_days) == 111_111
+    assert v.usage_days[-1].day == date(2026, 12, 23)
+    assert len(v.usage_days) == 90
+
+
+def test_today_begins_at_local_midnight(conn):
+    midnight = datetime(2026, 12, 23, tzinfo=TZ)
+    store.upsert_messages(
+        conn,
+        [message(1, midnight - timedelta(minutes=1), 100), message(2, midnight + timedelta(minutes=1), 7)],
+    )
+    v = view(conn)
+    assert [u.total_tokens for u in (v.today, v.week, v.month)] == [7, 107, 107]
+
+
+def test_plan_and_age_of_the_tokens(conn):
+    v = view(conn, plan="Max", last_ingest=NOW - timedelta(seconds=75))
+    assert (v.plan, v.tokens_read_at) == ("Max", NOW - timedelta(seconds=75))

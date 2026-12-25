@@ -1,5 +1,25 @@
 # 1.0.4-dev0
 
+## Added
+- Four designs: Sliver, Panels, Dials and Wide, in a dark and a light theme
+- A toolbar and menu on hover, and details on hover for each gadget
+- Docking to any edge of any display, sliding along it to any place, or floating
+- Cache writes, cache reads and new tokens shown apart
+- Estimated cost at API list prices, by token type, day and model family. It is not what a plan charges. The price
+  table is updated with releases
+- The strip can stay behind other windows. On top, it hides while an app on its display is full screen
+
+## Changed
+- The widget looks like winfo: a strip of gadgets on glass, with no title bar
+- New defaults: `opacity = 0.6` and `blur = true`. Existing settings files keep their values
+- `state.json` has a new format. An older one keeps its position and chart range; the strip starts floating, on top
+- The database is upgraded to schema version 3, and session logs are read again. After this version has opened the
+  database, 1.0.3 and older can't save token usage into it
+
+## Removed
+- The title bar, compact view and pin button
+- The footer with the data source and age; each limit's details show them now
+
 # 1.0.3
 
 ## Added

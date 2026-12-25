@@ -1,33 +1,106 @@
-"""Colors, sizes and fonts from the approved mockup."""
+"""Colors and fonts of the approved mockup, which are those of winfo."""
 
-from PySide6.QtGui import QFont
+import math
+from functools import lru_cache
 
-BG = "#1b1b1f"
-PANEL = "#232328"
-LINE = "#33333a"
-TRACK = "#2e2e35"
-BORDER = "#ffffff14"
-TEXT = "#ececf1"
-DIM = "#9a9aa6"
-OK = "#5fb98b"
-WARN = "#e5b454"
-BAD = "#e5645a"
-BAR_COLORS = {"ok": OK, "warn": WARN, "bad": BAD}
-FAMILY_COLORS = {
-    "Opus": "#d97757",
-    "Sonnet": "#b48ead",
-    "Haiku": "#7aa2f7",
-    "Fable": "#5fb9b0",
-    "Other": "#7d7d8a",
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetricsF
+
+from claude_usage.ui.state import Theme
+
+_FAMILIES = {
+    400: ["Segoe UI Variable Text", "Segoe UI"],
+    # Windows lists this weight as a family of its own; asking for weight 600 of the other gives the bolder 700.
+    600: ["Segoe UI Variable Text Semibold", "Segoe UI Semibold", "Segoe UI"],
+    700: ["Segoe UI Variable Text", "Segoe UI"],
 }
 
-FULL_WIDTH = 340
-COMPACT_WIDTH = 220
-RADIUS = 10
+TOOLBAR_OPACITY = 0.80
+FLYOUT_OPACITY = 0.86
+
+# Names and values as in the mockup's style sheet. The last two digits, where present, are the opacity.
+_PALETTES = {
+    Theme.DARK: {
+        "tint": "#0c1c26",
+        "ink": "#ffffff",
+        "dim": "#ffffffb8",
+        "track": "#ffffff2b",
+        "edge": "#ffffff2e",
+        "load": "#ffffff",
+        "in": "#5db2ff",
+        "out": "#ffa251",
+        "hot": "#ff6a5c",
+        "warn": "#ffd27a",
+        "mark": "#ffd27a",
+    },
+    Theme.LIGHT: {
+        "tint": "#f4f8f9",
+        "ink": "#0d1f29",
+        "dim": "#0d1f29c4",
+        "track": "#0d1f2926",
+        "edge": "#ffffff80",
+        "load": "#0d1f29",
+        "in": "#0b62b8",
+        "out": "#b34700",
+        "hot": "#c4281b",
+        "warn": "#8a5a00",
+        "mark": "#0d1f29",
+    },
+}
 
 
-def base_font() -> QFont:
-    font = QFont()
-    font.setFamilies(["Segoe UI Variable", "Segoe UI"])
-    font.setPixelSize(13)
-    return font
+@lru_cache(maxsize=256)
+def color(theme: Theme, name: str, opacity: float = 1) -> QColor:
+    """Treat the result as read-only: it is shared."""
+    text = _PALETTES[theme][name]
+    result = QColor(text[:7])
+    alpha = int(text[7:], 16) / 255 if len(text) > 7 else 1.0
+    result.setAlphaF(alpha * opacity)
+    return result
+
+
+@lru_cache(maxsize=32)
+def text_colors(theme: Theme, name: str) -> tuple[QColor, ...]:
+    """Colors to draw a text with, one over the other, so that it looks as in the mockup.
+
+    Browsers draw the smoothed edges of light text on dark stronger than Qt does; drawing it twice comes very close.
+    Where the text is solid, the result is as opaque as the named color.
+    """
+    whole = color(theme, name)
+    if theme is Theme.LIGHT:
+        return (whole,)
+    alpha = whole.alphaF()
+    first, second = QColor(whole), QColor(whole)
+    if alpha == 1:
+        second.setAlphaF(0.9)
+    else:
+        first.setAlphaF(1 - math.sqrt(1 - alpha))
+        second = first
+    return first, second
+
+
+@lru_cache(maxsize=32)
+def font(size: int, weight: int = 400, spacing: float = 0) -> QFont:
+    """Treat the result as read-only: it is shared."""
+    result = QFont()
+    # A family that is missing, as on Windows 10, would also make Qt open every font on the PC.
+    result.setFamilies([f for f in _FAMILIES[weight] if QFontDatabase.hasFamily(f)] or _FAMILIES[weight])
+    result.setPixelSize(size)
+    result.setWeight(QFont.Weight(weight))
+    result.setFeature(QFont.Tag("tnum"), 1)  # digits of equal width, so numbers don't jump
+    # Text lies on see-through glass, where colored subpixels would show as fringes.
+    # Without NoFontMerging Qt opens every font on the PC to find stand-ins for characters these fonts lack, which none
+    # here are: 0.3 s and 50 MB.
+    result.setStyleStrategy(
+        QFont.StyleStrategy.PreferAntialias
+        | QFont.StyleStrategy.NoSubpixelAntialias
+        | QFont.StyleStrategy.NoFontMerging
+    )
+    result.setHintingPreference(QFont.HintingPreference.PreferNoHinting)
+    if spacing:
+        result.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, spacing)
+    return result
+
+
+@lru_cache(maxsize=512)
+def text_width(text: str, size: int, weight: int = 400, spacing: float = 0) -> float:
+    return QFontMetricsF(font(size, weight, spacing)).horizontalAdvance(text)

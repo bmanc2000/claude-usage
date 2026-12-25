@@ -212,19 +212,6 @@ def _set_autostart(on: bool) -> None:
         log.exception("Could not change Start at login")
 
 
-def _toggle(widget) -> None:
-    if widget.isVisible():
-        widget.hide()
-    else:
-        _bring_forward(widget)
-
-
-def _bring_forward(widget) -> None:
-    widget.show()
-    widget.raise_()
-    widget.activateWindow()
-
-
 def _run() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -235,41 +222,44 @@ def _run() -> int:
 
     # Imported after the single-instance check, so a launch that only asks the first to show skips them.
     from claude_usage.service import UsageService
+    from claude_usage.ui.controller import StripController
+    from claude_usage.ui.displays import current_displays
+    from claude_usage.ui.state import Layer, load_state, save_state
     from claude_usage.ui.tray import UsageTray
-    from claude_usage.ui.widget import UsageWidget
 
     cfg = load_config()
     service = UsageService(cfg)
-    widget = UsageWidget(state_file=paths.state_path())
-    widget.set_appearance(cfg.opacity, cfg.blur)
+    state_path = paths.state_path()
+    state = load_state(state_path, current_displays())
+    controller = StripController(state, save=lambda new: save_state(state_path, new))
+    controller.set_appearance(cfg.opacity, cfg.blur)
+    controller.watch_displays()
     # Appearance settings apply on save; the others still need a restart.
     config_watcher = ConfigWatcher(paths.config_path(), parent=app)
-    config_watcher.changed.connect(lambda c: widget.set_appearance(c.opacity, c.blur))
-    tray = UsageTray(autostart_enabled=autostart.is_enabled)
+    config_watcher.changed.connect(lambda c: controller.set_appearance(c.opacity, c.blur))
+    tray = UsageTray(autostart_enabled=autostart.is_enabled, on_top=lambda: controller.state.layer is Layer.TOP)
 
-    widget.refresh_requested.connect(service.refresh)
-    widget.range_changed.connect(service.set_range)
-    widget.settings_requested.connect(open_settings)
-    service.view_changed.connect(widget.apply_view)
-    service.refresh_failed.connect(widget.show_refresh_error)
-    server.show_requested.connect(lambda: _bring_forward(widget))
-    tray.show_requested.connect(lambda: _bring_forward(widget))
-    tray.toggle_requested.connect(lambda: _toggle(widget))
+    controller.refresh_requested.connect(service.refresh)
+    controller.settings_requested.connect(open_settings)
+    service.view_changed.connect(controller.show_view)
+    service.refresh_failed.connect(controller.show_refresh_error)
+    server.show_requested.connect(lambda: controller.set_shown(True))
+    tray.show_requested.connect(lambda: controller.set_shown(True))
+    tray.on_top_toggled.connect(controller.set_on_top)
+    tray.toggle_requested.connect(controller.toggle_shown)
     tray.refresh_requested.connect(service.refresh)
     tray.autostart_toggled.connect(_set_autostart)
     tray.autostart_toggled.connect(lambda _on: tray.sync_autostart())
     tray.quit_requested.connect(app.quit)
     app.aboutToQuit.connect(service.stop)
 
-    widget.restore_state()
-    service.set_range(widget.range_days())
     tray.show()
-    widget.show()
-    service.start()
+    service.start()  # which gives the strip its first numbers
+    controller.set_shown(True)
     try:
         return app.exec()
     finally:
-        widget.save_state()
+        controller.close()
         server.close()
 
 

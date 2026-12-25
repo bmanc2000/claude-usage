@@ -170,12 +170,12 @@ def test_failed_job_does_not_stop_later_jobs(qtbot, make_service):
     service = make_service(Config(backup_source=False), ingest_fn=locked_once, clock=lambda: NOW)
     with qtbot.waitSignal(service.view_changed, timeout=5000) as first:
         service.refresh()
-    assert first.args[0].footer_tokens == "Tokens · not read yet"
+    assert first.args[0].tokens_read_at is None
     _idle(qtbot, service)
     with qtbot.waitSignal(service.view_changed, timeout=5000) as second:
         service.refresh()
     assert len(calls) == 2
-    assert second.args[0].footer_tokens == "Tokens · just now"
+    assert second.args[0].tokens_read_at == NOW
 
 
 def test_job_of_same_kind_is_skipped_while_in_flight(qtbot, make_service):
@@ -252,14 +252,6 @@ def test_backup_failure_logs_only_the_exception_class(qtbot, make_service, caplo
     assert "secret-token" not in caplog.text
 
 
-def test_set_range_rebuilds(qtbot, make_service):
-    service = make_service(Config(backup_source=False))
-    for days in (7, 90):
-        with qtbot.waitSignal(service.view_changed, timeout=5000) as signal:
-            service.set_range(days)
-        assert len(signal.args[0].days) == days
-
-
 def test_start_runs_backfill_once_and_reads_plan(qtbot, make_service, claude_dir, monkeypatch):
     (claude_dir / ".credentials.json").write_text('{"claudeAiOauth": {"subscriptionType": "max"}}', encoding="utf-8")
     calls = []
@@ -296,19 +288,19 @@ def test_three_failed_rebuilds_in_a_row_report_refresh_failure(qtbot, make_servi
     failures = []
     service.refresh_failed.connect(failures.append)
     monkeypatch.setattr(service_module, "build_view", broken)
-    service.set_range(7)
-    service.set_range(30)
+    service._rebuild()
+    service._rebuild()
     assert failures == []
-    service.set_range(90)
+    service._rebuild()
     assert failures == [REFRESH_FAILED_TEXT]
 
     # A success resets the count: two more failures stay quiet.
     monkeypatch.setattr(service_module, "build_view", real_build)
     with qtbot.waitSignal(service.view_changed, timeout=5000):
-        service.set_range(7)
+        service._rebuild()
     monkeypatch.setattr(service_module, "build_view", broken)
-    service.set_range(30)
-    service.set_range(90)
+    service._rebuild()
+    service._rebuild()
     assert failures == [REFRESH_FAILED_TEXT]
 
 
