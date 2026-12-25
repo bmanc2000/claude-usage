@@ -9,7 +9,12 @@ Claude Usage is a small Windows desktop widget that shows how close you are to y
 session logs, plus `stats-cache.json` for older days with no logs (those days have no split by token type). The plan
 limits include all your usage, because the server reports them.
 
-![The widget in full view and compact view, with sample data](docs/mockup/widget-actual.png)
+It is a strip of gadgets on glass that docks to an edge of the screen. It also shows what your tokens would cost at
+Anthropic's API list prices.
+
+<img src="docs/images/sliver.png" width="112" alt="The Sliver design, with sample data"> <img src="docs/images/panels.png" width="184" alt="The Panels design, with sample data"> <img src="docs/images/dials.png" width="152" alt="The Dials design, with sample data"> <img src="docs/images/wide.png" width="348" alt="The Wide design, with sample data">
+
+Sliver, Panels, Dials and Wide, all in the dark theme with sample data.
 
 ### Install
 
@@ -95,14 +100,15 @@ Everything is in `%LOCALAPPDATA%\claude-usage\`:
 | `usage.db` | SQLite database: limit snapshots and token counts (`usage.db-wal` and `usage.db-shm` may sit beside it) |
 | `config.toml` | Your settings, created with defaults the first time the widget runs |
 | `widget.log` | Log file, rotated at 1 MB with three old copies |
-| `state.json` | Window position, compact view, pin, and chart range |
+| `state.json` | What you choose in the widget: design, theme, layer, display, edge and place along it (or floating position), chart measure and range |
 
 This is the local, not roaming, app data folder, so it is never synced; syncing an open SQLite file can corrupt it.
 History stays in the database after Claude Code deletes old session logs.
 
 ### Settings
 
-The ⚙ button opens `config.toml` in the app associated with `.toml` files, or in Notepad if there is none. `opacity`
+**Open settings file** in the widget's menu opens `config.toml` in the app associated with `.toml` files, or in
+Notepad if there is none. `opacity`
 and `blur` apply as soon as you save; other changes take effect after you restart the widget (tray menu, Quit).
 Settings added in a newer version are appended to your file, with their help comments, the next time it is read. A
 value of the wrong type is ignored and the default is used. The file may be saved as UTF-8 with or without a BOM.
@@ -117,31 +123,78 @@ noted in `widget.log`. If `warn_pct` ends up above `crit_pct`, both go back to t
 | `backup_model_interval_s` | `900` | `60` | Seconds between backup calls while per-model weekly rows are shown |
 | `statusline_fresh_s` | `600` | `60` | Status line data younger than this many seconds counts as fresh |
 | `stale_after_s` | `900` | `60` | Limit data older than this many seconds is marked stale |
-| `warn_pct` | `60.0` | `0` | Bars turn yellow at this percentage (at most 100, and at most `crit_pct`); decimals allowed |
+| `warn_pct` | `60.0` | `0` | Bars turn amber at this percentage (at most 100, and at most `crit_pct`); decimals allowed |
 | `crit_pct` | `85.0` | `0` | Bars turn red at this percentage (at most 100); decimals allowed |
-| `opacity` | `1.0` | `0.1` | Background opacity, up to `1.0` (solid). Text, bars and the chart stay solid |
-| `blur` | `false` | — | Blur what is behind the widget. Visible only when `opacity` is below `1.0` |
+| `opacity` | `0.6` | `0.1` | Opacity of the glass, up to `1.0` (solid). Text, bars and charts stay solid |
+| `blur` | `true` | — | Blur what is behind the glass (Windows 11). Visible only when `opacity` is below `1.0` |
 
-For a frosted-glass look, try `opacity = 0.6` with `blur = true`; for a plain see-through panel, `opacity = 0.75` with
-`blur = false`.
+The defaults for `opacity` and `blur` changed in 1.0.4. A settings file that already has these keys keeps its values;
+for the new look set `opacity = 0.6` and `blur = true`. The toolbar and the details are never more see-through than
+0.8, so their text stays readable. Where Windows does not blur (Windows 10, or transparency effects turned off), the
+glass is tinted more strongly.
 
 ### Using the widget
 
-- **Move** it by dragging the title bar. Its position, view, pin, and chart range are remembered.
-- **Pin** (📌) keeps it on top of other windows. **Refresh** (⟳) reads the logs and, if enabled, calls the backup source.
-- **Compact view:** click ⤡ in the title bar (or double-click the title bar) to show only the 5-hour and weekly rows;
-  click ⤢ (or double-click again) to go back.
-- **Close** (✕) hides the widget to the tray. Click the tray icon to show or hide it. The tray menu has Show, Refresh,
-  Start at login (off by default), and Quit.
-- **Chart:** choose 7D, 30D, or 90D. Hover over a bar for the day's total and, when known, the split by token type.
-- **Stale data:** the dot in the footer is green when limit data is current and yellow when it is older than 15 minutes
-  (`stale_after_s`). A limit whose reset time has passed shows "reset — waiting for new data".
-- **"backup unavailable"** at the end of the footer means the last backup call failed while its data is needed. Hover over it for the reason.
-- **"Couldn't refresh — see widget.log"** in the footer, with a red dot, means the widget failed to read its database
-  three times in a row, for example because `usage.db` is damaged. The numbers above it are from the last good read, and
-  `widget.log` has the error. To start over, quit the widget and move `usage.db` (with `usage.db-wal` and
-  `usage.db-shm`) out of the data folder; Claude Code's files are read again on the next start, but history they no
-  longer hold is lost.
+**Designs.** Pick one in the menu, under **Design**. Each comes in a dark and a light theme.
+
+| Design | Shows |
+|---|---|
+| Sliver (default) | A narrow strip: the 5-hour and weekly limits, today's cost and tokens, and the last 14 days |
+| Panels | The same on separate panes, with a taller chart of the last 7, 30 or 90 days |
+| Dials | The limits and today as rings, and the chart |
+| Wide | Limits with reset times, a table of tokens and estimated cost for today, 7 and 30 days, and the chart with its switches |
+
+Weekly per-model limits (such as "Opus") are added after the weekly limit when the data has them. If the strip is too
+long for the screen, it shrinks to 75% and then leaves gadgets out from the end.
+
+**Toolbar and menu.** Point at the strip and a small toolbar appears beside it:
+
+- **Grip**: drag it to move the strip.
+- **Layer**: keep the strip on top of other windows, or behind them. On top, it hides while an app on its display is
+  full screen.
+- **Refresh**: read the logs and, if enabled, call the backup source.
+- **Menu**: design, theme, dock to (left, right, top, bottom, float), chart by (estimated cost or tokens), chart range,
+  open the settings file, and hide.
+
+**Details.** Point at a gadget for details. A limit shows its percentage, reset time, source and age. Today shows tokens
+and estimated cost by token type. A day in a chart shows the same for that day, and by model family if more than one was
+used.
+
+**Docking and sliding.** Drag the strip, by itself or by the grip. Near an edge of any display it docks where you drop
+it; a bar shows where it will land. Drag a docked strip along its edge to slide it anywhere, corners included. On the
+top and bottom edges it lies flat. Away from the edges it floats. Its place is remembered, also when the resolution or
+scaling changes. If its display is disconnected, it moves to the main one and comes back later.
+
+<img src="docs/images/panels-flat.png" width="610" alt="The Panels design lying flat, as on the top or bottom edge, with sample data">
+
+**Tray.** The tray icon hides and shows the strip. The tray menu has Show, On top of windows, Refresh, Start at
+login (off by default), and Quit. If the strip is behind a maximized window, **On top of windows** brings it back.
+
+**Stale data.** When limit data is older than 15 minutes (`stale_after_s`), the limit gets an amber dot and a dim
+percentage, and its details show the age. After a limit's reset time has passed, it waits for new data instead of
+showing the old percentage. If the backup source fails while it is needed, the limit's details say so and why.
+
+**"Couldn't refresh — see widget.log"** in a limit's details, with amber dots on the limits, means the widget failed to
+read its database three times in a row, for example because `usage.db` is damaged. The numbers are from the last good
+read, and `widget.log` has the error. To start over, quit the widget and move `usage.db` (with `usage.db-wal` and
+`usage.db-shm`) out of the data folder; Claude Code's files are read again on the next start, but history they no
+longer hold is lost.
+
+### Cached tokens and estimated cost
+
+Tokens are shown in three groups, because they cost very different amounts: new tokens (input and output, white in the
+dark theme), cache writes (orange) and cache reads (blue). Cache reads are usually most of the tokens and a much smaller
+part of the cost.
+
+**Estimated cost** is what the tokens would cost at Anthropic's
+[API list prices](https://platform.claude.com/docs/en/about-claude/pricing). It is not what a subscription plan charges,
+and how plan limits count cached tokens is not published.
+
+- The price table is part of the app and is updated with releases.
+- A model that is not in the table but belongs to a known family is priced like that family's newest model, and the
+  details say so. Other unknown models have no cost.
+- Older days known only from `stats-cache.json` have no token types, so no cost.
+- Web search fees, batch discounts and regional surcharges are not included.
 
 ### Troubleshooting
 
@@ -149,8 +202,8 @@ For a frosted-glass look, try `opacity = 0.6` with `blur = true`; for a plain se
   details are in `%LOCALAPPDATA%\claude-usage\widget.log` (older copies are `widget.log.1` to `widget.log.3`). Common
   causes are a broken install (for example the Qt libraries won't load: quit any running widget and reinstall, see
   [Install](#install)) or a data folder you can't write to. The widget exits after you close the box.
-- **Nothing appears when you start it.** A widget may already be running, hidden to the tray: a second launch only brings
-  the first one forward. Look for the tray icon (it may be in the overflow area, ^).
+- **Nothing appears when you start it.** A widget may already be running, hidden to the tray: a second launch only shows
+  the first one. Look for the tray icon (it may be in the overflow area, ^).
 - **Start at login doesn't stay checked.** Turning it on creates `Claude usage.lnk` in your Startup folder
   (`shell:startup`) with Windows PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, no special
   flags). If that is blocked, the reason is in `widget.log`; you can also create the shortcut by hand, pointing at

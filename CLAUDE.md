@@ -35,7 +35,7 @@ must load when PySide6 doesn't.
   blanks the line.
 - Ingestion rereads a log from offset 0 when it shrank or the byte before the saved offset isn't a newline (the file was
   replaced). Rereading is safe because messages are upserted by `(message_id, request_id)`.
-- The settings button falls back to Notepad because stock Windows has no app associated with `.toml`.
+- Open settings file falls back to Notepad because stock Windows has no app associated with `.toml`.
 - Worker jobs and `sys.excepthook` log errors because the widget runs under `pythonw`, which has no stderr.
 - A failed backup job logs only the exception class name: the message or traceback could quote the access token.
 - `ingest.py` has a per-file ruff ignore for `PTH`: session logs are opened through `\\?\` long-path strings with
@@ -65,10 +65,18 @@ must load when PySide6 doesn't.
 - `.superpowers/` (local agent notes) is excluded from the sdist in `pyproject.toml`: it is ignored by its own nested
   `.gitignore`, which hatch doesn't read.
 
-- Blur uses the undocumented `SetWindowCompositionAttribute` (`claude_usage/winblur.py`, Qt-free), mode
-  `ACCENT_ENABLE_BLURBEHIND`, not acrylic: acrylic lags while a window is dragged. Pinning recreates the native window
-  and loses the blur, so `UsageWidget.showEvent` applies it again. Opacity is the background's alpha, not
-  `setWindowOpacity`, so text stays solid.
+- Blur is a second window directly beneath each glass window (`win32/glass.py`, Qt-free), not a window effect on the
+  Qt window. `ui/glass.py` must keep it following. Opacity is the tint's alpha, not `setWindowOpacity`, so text stays
+  solid (`setWindowOpacity(0)` is only used to hide the toolbar while its grip is dragged).
+- `GlassWindow.setVisible` calls `follow` after showing: Qt sends the Show event before the native move of a window
+  that was hidden, so the glass would go to the old place.
+- `placement.snap` keeps the current edge while it is near, so sliding into a corner doesn't flip the strip to the other
+  edge. Only the strip's long sides count for snapping.
+- An unknown version of a known model family is priced at the family's newest price and flagged as guessed
+  (`pricing.py`).
+- Schema version 3 empties `ingest_file` on purpose, so the logs are read again and fill the new columns.
+- Cache writes are orange and cache reads blue because winfo shows drive writes and reads that way.
+- The `uv` in PATH may be too old for `uv.lock` (it needs 0.9 or later). Use `uv tool run uv@latest`.
 - `ConfigWatcher` also watches the settings folder (a save that renames a new file over `config.toml` may only show up
   there) and emits only when the file's bytes changed, because `usage.db` and `widget.log` in the same folder change
   constantly.

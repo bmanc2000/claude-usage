@@ -10,10 +10,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from datetime import time as day_time
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from claude_usage import paths
-from claude_usage.models import FAMILIES, DailyTokens, LimitSnapshot, MessageUsage, model_family
+from claude_usage.models import LimitSnapshot, MessageUsage
+from claude_usage.pricing import LONG_PROMPT_TOKENS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -53,12 +55,35 @@ MIGRATIONS = [
       last_attempt TEXT, last_success TEXT, last_error TEXT
     )
     """,
-    # Version 2: daily_tokens filters messages by time on every redraw.
+    # Version 2: usage_by_day filters messages by time on every redraw.
     "CREATE INDEX message_usage_ts ON message_usage(ts)",
+    # Version 3: what the cost depends on. Forgetting how far the logs were read makes ingestion read them
+    # again and fill these in; messages whose logs are gone keep NULL. The index holds all that usage_by_day
+    # reads, which makes it several times faster with a long history.
+    """
+    ALTER TABLE message_usage ADD COLUMN cache_write_1h_tokens INTEGER;
+    ALTER TABLE message_usage ADD COLUMN fast INTEGER;
+    DROP INDEX message_usage_ts;
+    CREATE INDEX message_usage_ts ON message_usage(
+      ts, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, fast
+    );
+    DELETE FROM ingest_file
+    """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
 
-_TOKEN_TYPES = ("input", "output", "cache_read", "cache_write")
+
+# Grouped by everything the price depends on, so costs worked out from the sums are exact.
+_USAGE_SQL = """
+    SELECT model,
+      COALESCE(input_tokens, 0) + COALESCE(cache_read_tokens, 0) + COALESCE(cache_write_tokens, 0) > ? AS long_prompt,
+      COALESCE(fast, 0) AS is_fast,
+      SUM(COALESCE(input_tokens, 0)), SUM(COALESCE(output_tokens, 0)),
+      SUM(COALESCE(cache_read_tokens, 0)), SUM(COALESCE(cache_write_tokens, 0)),
+      SUM(COALESCE(cache_write_1h_tokens, 0))
+    FROM message_usage WHERE ts >= ? AND ts < ?
+    GROUP BY model, long_prompt, is_fast
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,12 +105,41 @@ class ApiStatus:
     last_error: str | None
 
 
+@dataclass(frozen=True, slots=True)
+class UsageRow:
+    """The tokens of one day's messages that share a price."""
+
+    model: str
+    long_prompt: bool
+    fast: bool
+    input: int
+    output: int
+    cache_read: int
+    cache_write: int
+    cache_write_1h: int  # part of cache_write; 0 where the log didn't say
+
+    @property
+    def total(self) -> int:
+        return self.input + self.output + self.cache_read + self.cache_write
+
+
+@dataclass(frozen=True, slots=True)
+class DayRows:
+    """One local day: its messages, or tokens by model id from the backfill when it has none."""
+
+    day: date
+    messages: list[UsageRow]
+    backfill: dict[str, int]
+
+
 def connect(path: Path | None = None, busy_timeout_ms: int = 5000) -> sqlite3.Connection:
     """Open the database, creating or migrating it as needed."""
     conn = sqlite3.connect(path or paths.db_path(), timeout=busy_timeout_ms / 1000, isolation_level=None)
     try:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        # 16 MB, used only as needed. With the default 2 MB, adding up 90 days reads the same pages repeatedly.
+        conn.execute("PRAGMA cache_size = -16000")
         _enable_wal(conn, busy_timeout_ms)
         _migrate(conn)
     except BaseException:
@@ -211,11 +265,18 @@ def upsert_messages(conn: sqlite3.Connection, rows: Iterable[MessageUsage]) -> i
             m.output_tokens,
             m.cache_read_tokens,
             m.cache_write_tokens,
+            m.cache_write_1h_tokens,
+            m.fast,
         )
         for m in rows
     ]
     with _transaction(conn):
-        conn.executemany("INSERT OR REPLACE INTO message_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", values)
+        conn.executemany(
+            "INSERT OR REPLACE INTO message_usage (message_id, request_id, ts, model, project, input_tokens,"
+            " output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, fast)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            values,
+        )
     return len(values)
 
 
@@ -241,46 +302,35 @@ def upsert_backfill(conn: sqlite3.Connection, rows: dict[tuple[date, str], int])
         )
 
 
-def daily_tokens(conn: sqlite3.Connection, start: date, end: date, tz: tzinfo | None = None) -> list[DailyTokens]:
-    """One entry per local day from ``start`` to ``end`` inclusive.
+def usage_by_day(conn: sqlite3.Connection, start: date, end: date, tz: tzinfo | None = None) -> list[DayRows]:
+    """One entry per local day from ``start`` to ``end`` inclusive, added up by what decides the price.
 
     ``tz`` defaults to the system's local zone. Days with no messages fall back to backfill.
     """
-    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
-
-    # One extra day each side covers every UTC offset; rows outside the range are dropped below.
-    lower = datetime.combine(start - timedelta(days=1), day_time(), UTC)
-    upper = datetime.combine(end + timedelta(days=2), day_time(), UTC)
-    from_messages: dict[date, tuple[dict[str, int], dict[str, int]]] = {}
-    for r in conn.execute(
-        "SELECT ts, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens"
-        " FROM message_usage WHERE ts >= ? AND ts < ?",
-        (_to_text(lower), _to_text(upper)),
-    ):
-        day = datetime.fromisoformat(r["ts"]).astimezone(tz).date()
-        by_family, by_type = from_messages.setdefault(day, (dict.fromkeys(FAMILIES, 0), dict.fromkeys(_TOKEN_TYPES, 0)))
-        for kind in _TOKEN_TYPES:
-            tokens = r[f"{kind}_tokens"] or 0
-            by_type[kind] += tokens
-            by_family[model_family(r["model"])] += tokens
-
     from_backfill: dict[date, dict[str, int]] = {}
     for r in conn.execute(
         "SELECT day, model, tokens FROM daily_backfill WHERE day BETWEEN ? AND ?",
         (start.isoformat(), end.isoformat()),
     ):
-        by_family = from_backfill.setdefault(date.fromisoformat(r["day"]), dict.fromkeys(FAMILIES, 0))
-        by_family[model_family(r["model"])] += r["tokens"]
+        from_backfill.setdefault(date.fromisoformat(r["day"]), {})[r["model"]] = r["tokens"]
 
+    # Adding up in SQL between the UTC times of local midnights keeps this fast, and right in every time zone.
+    days = [start + timedelta(days=i) for i in range((end - start).days + 1)]
+    midnights = [_to_text(_midnight(day, tz)) for day in (*days, end + timedelta(days=1))]
     result = []
-    for day in days:
-        if day in from_messages:
-            result.append(DailyTokens(day, *from_messages[day]))
-        elif day in from_backfill:
-            result.append(DailyTokens(day, from_backfill[day], None))
-        else:
-            result.append(DailyTokens(day, dict.fromkeys(FAMILIES, 0), dict.fromkeys(_TOKEN_TYPES, 0)))
+    for day, (lower, upper) in zip(days, pairwise(midnights), strict=True):
+        rows = [
+            UsageRow(r[0], bool(r[1]), bool(r[2]), *r[3:])
+            for r in conn.execute(_USAGE_SQL, (LONG_PROMPT_TOKENS, lower, upper))
+        ]
+        result.append(DayRows(day, rows, {} if rows else from_backfill.get(day, {})))
     return result
+
+
+def _midnight(day: date, tz: tzinfo | None) -> datetime:
+    """When a local day starts, in UTC."""
+    # A naive datetime is taken as system local time by astimezone, which is what tz None means.
+    return datetime.combine(day, day_time(), tz).astimezone(UTC)
 
 
 def record_api_status(conn: sqlite3.Connection, at: datetime, error: str | None) -> None:

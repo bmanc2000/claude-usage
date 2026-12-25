@@ -26,8 +26,8 @@ class Config:
     # Float literals on purpose: load_config takes each field's type from its default, so 72.5 is accepted.
     warn_pct: float = 60.0
     crit_pct: float = 85.0
-    opacity: float = 1.0
-    blur: bool = False
+    opacity: float = 0.6
+    blur: bool = True
 
 
 _HELP = {
@@ -39,10 +39,10 @@ _HELP = {
     "backup_model_interval_s": "Seconds between backup checks while per-model weekly rows are shown (minimum 60)",
     "statusline_fresh_s": "Status line data younger than this many seconds counts as fresh (minimum 60)",
     "stale_after_s": "Limit data older than this many seconds is marked stale (minimum 60)",
-    "warn_pct": "Bars turn yellow at this percentage (0-100, at most crit_pct)",
+    "warn_pct": "Bars turn amber at this percentage (0-100, at most crit_pct)",
     "crit_pct": "Bars turn red at this percentage (0-100)",
-    "opacity": "Background opacity, from 0.1 (almost see-through) to 1.0 (solid); text stays solid. Applies on save",
-    "blur": "Blur what is behind the widget (Windows; visible when opacity is below 1.0). Applies on save",
+    "opacity": "Opacity of the glass, from 0.1 (almost see-through) to 1.0 (solid); text stays solid. Applies on save",
+    "blur": "Blur what is behind the glass (Windows 11; visible when opacity is below 1.0). Applies on save",
 }
 
 # Smaller values are raised to these, so a 0 can't make a timer spin.

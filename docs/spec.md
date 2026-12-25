@@ -9,7 +9,7 @@ A small desktop widget for Windows 11 that shows, at a glance, how close the use
 ## Goals
 
 1. **Plan limits, always visible.** The 5-hour session limit and the weekly limit, each with percentage used and reset time. Weekly per-model limits (for example, Opus) when available.
-2. **Token usage.** Totals for today, the last 7 days, and the last 30 days, and a daily chart stacked by model family, with 7, 30 and 90-day ranges.
+2. **Token usage.** Totals for today, the last 7 days, and the last 30 days, and a daily chart stacked by token type, with 7, 30 and 90-day ranges, in tokens or estimated cost.
 3. **Honest freshness.** Every number shows how old it is. Old data is marked stale, never presented as current.
 4. **Local history.** All snapshots and per-message token counts go into a local database under `%LOCALAPPDATA%\claude-usage\`, and history survives Claude Code's log cleanup.
 5. **Survives Claude Code updates.** Limits come first from the documented status line interface. The undocumented backup source can break without breaking the widget.
@@ -17,7 +17,7 @@ A small desktop widget for Windows 11 that shows, at a glance, how close the use
 ## Non-goals
 
 - The Windows 11 Widgets board (Win+W).
-- Dollar cost estimates.
+- Actual charges. Costs are estimates at API list prices.
 - Syncing across machines.
 - Tokens from claude.ai chat on the web or in the desktop chat app. Only Claude Code session logs on this PC are counted; the plan limits do include all usage, since the server reports them.
 - An installer. Installed with `uv tool install`.
@@ -28,25 +28,46 @@ A small desktop widget for Windows 11 that shows, at a glance, how close the use
 - Doing anything to the Claude login other than reading the access token: never refreshing it, writing it, logging it, or sending it anywhere except `api.anthropic.com`.
 - Making Claude Code's status line slow or blank, or breaking it when the widget's code has a bug.
 - Losing usage history.
+- Showing an estimated cost as if it were a bill, or a guess for a model without a known price without saying so.
 
 ## What the user sees
 
-Matches the approved mockup (`docs/mockup/widget-mockup.html`).
+Matches winfo, the sibling desktop gadget app, and the approved mockup [winfo-style.html](mockup/winfo-style.html). (The look up to 1.0.3 is in `docs/mockup/widget-mockup.html`.)
 
-**Full view** (about 340 px wide, dark):
-- Title bar: "Claude usage", pin (always on top), refresh, settings, close. Drag the title bar to move.
-- **Plan limits:** "Current session (5-hour)", "Weekly · all models", and one row per weekly per-model limit present in the data (such as "Weekly · Opus"). Each row has a percentage, a bar colored green below 60%, yellow below 85% and red from 85%, and "Resets in 2h 14m · 11:32 AM", or "Resets Mon 9:00 AM" when more than 24 hours away. The plan name (such as "Max plan") goes in the section header when known.
-- **Tokens:** three tiles: Today, 7 days, 30 days (compact format: 12.3K, 4.5M, 1.2B).
-- **Daily tokens chart:** stacked bars by model family (Opus, Sonnet, Haiku, Fable, Other), with a range switch for 7d, 30d and 90d (default 30d). Hovering over a bar shows the date, the total, and the split by token type.
-- **Footer:** where the limits came from and how old they are ("Limits from status line · 3 min ago"), and when tokens were last read.
+**A strip of gadgets on glass**, with no title bar, in one of four designs. They are built in this order:
 
-**Compact view:** the 5-hour and weekly rows only. Double-clicking the title bar switches views.
+| Design | Thickness | Gadgets |
+|---|---|---|
+| Sliver (default) | 64 px | 5-hour, Week, Today, last 14 days |
+| Panels | 136 px | the same on separate panes, the days of the chart range |
+| Dials | 104 px | the same as rings |
+| Wide | 300 px | the full view: limits, a token and cost table, the daily chart with switches for cost or tokens and 7, 30 or 90 days |
 
-**Staleness:** a green dot when limit data is under 15 minutes old, a yellow "stale · 47 min" dot when older, and when a limit's reset time has passed, that row shows "reset — waiting for new data" instead of the old percentage. A stale row also shows its age ("47 min old") and a dim percentage, and the footer gives the age of the oldest row. If the backup source fails while it is needed (a core row is stale or empty, or the failure is recent), the footer adds "backup unavailable" after the limits' source and age, with the reason on hover.
+The chart of days in Panels, Dials and Wide follows the chosen range of 7, 30 (default) or 90 days. Sliver always shows 14 days.
+
+Weekly per-model limits get a gadget (a row in Wide) after Week when the data has them.
+
+**Colors.** Limit bars are the text color below 60%, amber from 60% and red from 85% (`warn_pct`, `crit_pct`). Token types: new tokens (input and output) in the text color, cache writes orange, cache reads blue, as winfo shows drive writes and reads. Dark and light themes.
+
+**Tokens and cost.** Cache reads, cache writes and new tokens are always shown apart, because they cost very different amounts. **Estimated cost** is in dollars, at Anthropic's API list prices, for Today, 7 days and 30 days, by token type and per day. The daily chart shows cost (default) or tokens. The details say that these are API list prices, not what a subscription charges, and that how plan limits weigh cached tokens is not published.
+
+**Menu on hover.** While the pointer is on the strip a small toolbar appears beside it: move, layer (on top of windows, or behind them), refresh, menu. The menu holds design, theme, dock to, chart by, chart range, open the settings file and hide.
+
+**Details on hover.** Pointing at a gadget opens a flyout: for a limit, the percentage, reset time, source and age; for Today, tokens, share of tokens, estimated cost and share of cost by token type; for a day in the chart, the same for that day, plus tokens and cost by model family.
+
+**Docking.** The strip docks to any edge of any display, or floats:
+- Dragging it near an edge docks it there, at the place along the edge where it is dropped. It is not centered.
+- A docked strip dragged along its edge slides along it, and stops anywhere, corners included. Near a corner it stays on its own edge until it is pulled away from it.
+- While dragging, a bar marks where the strip will land.
+- On the top and bottom edges the strip lies flat.
+- Its place along the edge is kept as a share of the free length, so it stays sensible when the resolution, scaling or design changes. It is never off screen; when its display is not connected it goes to the main one, and comes back.
+
+**Staleness:** when limit data is over 15 minutes old, its gadget shows an amber dot and a dim percentage, and its details give the age. Panels also show the age in place of the reset time. When a limit's reset time has passed, the percentage is not shown and the gadget says it is waiting for new data. When the backup source fails while it is needed, the details of the limits say so and why.
 
 **Behavior:**
-- Remembers position, size, view, and pin state between runs.
-- Close hides the widget to a tray icon. The tray menu has Show, Refresh, Start at login (checkbox), and Quit.
+- Remembers design, theme, layer, place, chart measure and range between runs. A state file from an older version keeps its position and range; the strip starts on top of windows.
+- While an app is full screen on its display, a strip that is on top of windows hides.
+- The tray icon hides and shows the strip. The tray menu has Show, On top of windows (checkbox; the way back for a strip that is behind a maximized window), Refresh, Start at login (checkbox), and Quit.
 - Refreshes on its own (see the architecture doc for timings) and on the refresh button.
 - Start at login is off by default and can be turned on from the tray menu.
 
@@ -67,7 +88,7 @@ The widget's command replaces the current inline PowerShell status line. It keep
 
 ## Settings
 
-A TOML file at `%LOCALAPPDATA%\claude-usage\config.toml`, created with defaults on first run: backup source on or off (default on), refresh intervals, stale threshold, color thresholds. The settings button opens this file in the default editor (no settings UI in v1).
+A TOML file at `%LOCALAPPDATA%\claude-usage\config.toml`, created with defaults on first run: backup source on or off (default on), refresh intervals, stale threshold, color thresholds. Open settings file, in the menu, opens this file in the default editor (no settings UI in v1).
 
 ## Success
 

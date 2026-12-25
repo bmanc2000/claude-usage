@@ -1,441 +1,36 @@
-"""Tests for the widget window, chart, tray and single-instance helper.
+"""Tests for the tray icon, the command's own helpers and the single instance.
 
 No test here opens an editor, touches the real profile or talks to a real running widget.
 """
 
-import json
 import subprocess
 import sys
 import time
 import uuid
-from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QGuiApplication, QPalette
-from PySide6.QtWidgets import QLabel, QSystemTrayIcon
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QSystemTrayIcon
 
 from claude_usage import paths
 from claude_usage.cli_tools import widget as widget_cli
-from claude_usage.models import DailyTokens
-from claude_usage.ui.chart import TokenChart
 from claude_usage.ui.tray import UsageTray
-from claude_usage.ui.widget import LimitBar, UsageWidget
-from claude_usage.view_model import LimitRow, Tiles, WidgetView
-
-NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
-D = date(2026, 12, 22)
-
-
-def _row(key, label, short, pct, color, state="fresh", captured=NOW - timedelta(minutes=3)):
-    return LimitRow(key, label, short, pct, color, "Resets Mon 9:00 AM", state, "statusline", captured)
-
-
-def _view(**overrides):
-    fields = {
-        "plan": "Max plan",
-        "limits": [
-            LimitRow(
-                "five_hour",
-                "Current session (5-hour)",
-                "5-hour",
-                23.0,
-                "ok",
-                "Resets in 2h 14m · 11:32 AM",
-                "fresh",
-                "statusline",
-                NOW - timedelta(minutes=3),
-            ),
-            _row("seven_day", "Weekly · all models", "Weekly", 68.0, "warn"),
-            _row("seven_day_opus", "Weekly · Opus", "Weekly · Opus", 91.0, "bad"),
-        ],
-        "tiles": Tiles(today=0, week=29_100_000, month=43_900_000),
-        "days": [
-            DailyTokens(D - timedelta(days=i), {"Opus": 1000 * i, "Haiku": 10 * i}, None) for i in range(29, -1, -1)
-        ],
-        "footer_limits": "Limits from status line · 3 min ago",
-        "footer_tokens": "Tokens · 1 min ago",
-        "backup_error": None,
-        "stale": False,
-    }
-    fields.update(overrides)
-    return WidgetView(**fields)
-
-
-@pytest.fixture
-def sample_view():
-    return _view()
-
-
-@pytest.fixture
-def empty_view():
-    empty = "No data yet · open Claude Code"
-    return WidgetView(
-        plan=None,
-        limits=[
-            LimitRow("five_hour", "Current session (5-hour)", "5-hour", None, "ok", empty, "empty", None, None),
-            LimitRow("seven_day", "Weekly · all models", "Weekly", None, "ok", empty, "empty", None, None),
-        ],
-        tiles=Tiles(0, 0, 0),
-        days=[],
-        footer_limits="No limit data yet",
-        footer_tokens="Tokens · not read yet",
-        backup_error=None,
-        stale=False,
-    )
-
-
-@pytest.fixture
-def make_widget(qtbot):
-    def make(**kwargs):
-        kwargs.setdefault("clock", lambda: NOW)
-        w = UsageWidget(**kwargs)
-        qtbot.addWidget(w)
-        return w
-
-    return make
-
-
-# --- widget -------------------------------------------------------------------------------------
-
-
-def test_full_view_renders_rows(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    assert w.limit_labels() == ["Current session (5-hour)", "Weekly · all models", "Weekly · Opus"]
-    assert w.width() == 340
-    assert "MAX PLAN" in w.texts()
-
-
-def test_bar_colors_follow_row_color(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    assert [b.fill_color() for b in w.findChildren(LimitBar)] == ["#5fb98b", "#e5b454", "#e5645a"]
-
-
-def test_compact_shows_two_rows(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    w.set_compact(True)
-    assert w.is_compact()
-    assert w.limit_labels() == ["5-hour", "Weekly"]
-    assert w.width() == 220
-    assert "resets 2h 14m" in w.texts()
-    assert "resets Mon" in w.texts()
-
-
-def test_compact_is_shorter_than_full(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    full_height = w.height()
-    w.set_compact(True)
-    assert 0 < w.height() < full_height
-
-
-def test_empty_view_renders(make_widget, empty_view):
-    w = make_widget()
-    w.apply_view(empty_view)
-    texts = w.texts()
-    assert "No data yet · open Claude Code" in texts
-    assert "23%" not in texts and not any(t.endswith("%") for t in texts)
-    assert texts.count("0") == 3
-    assert all(b.fraction() == 0 for b in w.findChildren(LimitBar))
-
-
-def test_reset_row_shows_no_percentage(make_widget, sample_view):
-    reset = LimitRow(
-        "five_hour", "Current session (5-hour)", "5-hour", None, "ok", "reset — waiting for new data", "reset", "x", NOW
-    )
-    w = make_widget()
-    w.apply_view(_view(limits=[reset, *sample_view.limits[1:]]))
-    assert "reset — waiting for new data" in w.texts()
-    assert "23%" not in w.texts()
-
-
-def test_footer_full_view(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    assert w.footer_texts() == ("Limits from status line · 3 min ago", "Tokens · 1 min ago")
-    assert w.footer_dot_color() == "#5fb98b"
-
-
-def test_footer_stale_is_yellow(make_widget):
-    w = make_widget()
-    w.apply_view(_view(stale=True))
-    assert w.footer_dot_color() == "#e5b454"
-
-
-def test_compact_footer_stale_minutes(make_widget):
-    old = NOW - timedelta(minutes=47, seconds=30)
-    rows = [
-        _row("five_hour", "Current session (5-hour)", "5-hour", 23.0, "ok", "stale", old),
-        _row("seven_day", "Weekly · all models", "Weekly", 68.0, "warn", "stale", old - timedelta(hours=1)),
-        LimitRow("seven_day_opus", "Weekly · Opus", "Weekly · Opus", None, "ok", "x", "empty", None, None),
-    ]
-    w = make_widget()
-    w.apply_view(_view(limits=rows, stale=True))
-    w.set_compact(True)
-    # The oldest shown row sets the age.
-    assert w.footer_texts()[0] == "stale · 107 min"
-    assert w.footer_dot_color() == "#e5b454"
-
-
-def test_compact_footer_fresh_shows_age(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    w.set_compact(True)
-    assert w.footer_texts()[0] == "3 min ago"
-    assert w.footer_dot_color() == "#5fb98b"
-
-
-def test_compact_footer_ignores_a_stale_hidden_row(make_widget):
-    """Only the two shown rows count in compact mode: a stale per-model row doesn't make it stale."""
-    rows = [
-        *_view().limits[:2],
-        _row("seven_day_opus", "Weekly · Opus", "Weekly · Opus", 91.0, "bad", "stale", NOW - timedelta(hours=2)),
-    ]
-    w = make_widget()
-    w.apply_view(_view(limits=rows, stale=True))
-    w.set_compact(True)
-    assert w.footer_texts()[0] == "3 min ago"
-    assert w.footer_dot_color() == "#5fb98b"
-    w.set_compact(False)
-    assert w.footer_dot_color() == "#e5b454"
-
-
-def test_compact_footer_stale_shown_row_with_fresh_view(make_widget):
-    """A stale shown row makes the compact footer stale, whatever the view's flag says."""
-    old = NOW - timedelta(minutes=50)
-    rows = [_row("five_hour", "Current session (5-hour)", "5-hour", 23.0, "ok", "stale", old), *_view().limits[1:]]
-    w = make_widget()
-    w.apply_view(_view(limits=rows, stale=False))
-    w.set_compact(True)
-    assert w.footer_texts()[0] == "stale · 50 min"
-    assert w.footer_dot_color() == "#e5b454"
-
-
-def test_backup_error_in_footer(make_widget):
-    w = make_widget()
-    w.apply_view(_view(backup_error="HTTP 401: token expired"))
-    assert w.footer_texts()[0] == "Limits from status line · 3 min ago · backup unavailable"
-    assert w.footer_tooltip() == "HTTP 401: token expired"
-
-
-def test_backup_error_in_compact_footer_keeps_age(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(_view(backup_error="Offline"))
-    w.set_compact(True)
-    assert w.footer_texts()[0] == "3 min ago · backup unavailable"
-    assert w.footer_tooltip() == "Offline"
-
-
-def test_no_backup_error_clears_tooltip(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(_view(backup_error="Offline"))
-    w.apply_view(sample_view)
-    assert w.footer_texts()[0] == "Limits from status line · 3 min ago"
-    assert w.footer_tooltip() == ""
-
-
-def test_stale_row_percentage_is_dim(make_widget, sample_view):
-    rows = [
-        sample_view.limits[0],
-        _row("seven_day", "Weekly · all models", "Weekly", 68.0, "warn", "stale", NOW - timedelta(minutes=47)),
-    ]
-    w = make_widget()
-    w.apply_view(_view(limits=rows, stale=True))
-    pct = {lbl.text(): lbl for lbl in w.findChildren(QLabel) if lbl.text().endswith("%")}
-    assert pct["68%"].property("role") == "pct-stale"
-    assert pct["23%"].property("role") == "pct"
-    assert pct["68%"].palette().color(QPalette.ColorRole.WindowText).name() == "#9a9aa6"
-    assert pct["23%"].palette().color(QPalette.ColorRole.WindowText).name() == "#ececf1"
-
-
-def test_visible_widget_makes_room_for_new_rows(make_widget, sample_view, qtbot):
-    """Rows rebuilt while the window is on screen count in its height (Qt shows new children later)."""
-    reference = make_widget()
-    reference.apply_view(sample_view)
-    w = make_widget()
-    w.show()
-    qtbot.waitExposed(w)
-    w.apply_view(sample_view)
-    assert w.height() == reference.height()
-    w.apply_view(sample_view)
-    assert w.height() == reference.height()
-
-
-def test_compact_button_switches_views(make_widget, sample_view, qtbot):
-    w = make_widget()
-    w.show()
-    w.apply_view(sample_view)
-    assert w.button("compact").isVisible()
-    w.button("compact").click()
-    assert w.is_compact()
-    assert not w.button("compact").isVisible()
-    assert w.button("expand").isVisible()
-    w.button("expand").click()
-    assert not w.is_compact()
-
-
-def test_title_bar_tooltip_mentions_double_click(make_widget):
-    assert "Double-click" in make_widget().title_bar().toolTip()
-
-
-def test_pin_toggles_flag(make_widget):
-    w = make_widget()
-    w.set_pinned(True)
-    assert w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint
-    assert w.is_pinned()
-    w.set_pinned(False)
-    assert not (w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
-
-
-def test_window_is_frameless_tool(make_widget):
-    w = make_widget()
-    flags = w.windowFlags()
-    assert flags & Qt.WindowType.FramelessWindowHint
-    assert (flags & Qt.WindowType.Tool) == Qt.WindowType.Tool
-
-
-def test_title_bar_double_click_toggles_compact(make_widget, sample_view, qtbot):
-    w = make_widget()
-    w.apply_view(sample_view)
-    qtbot.mouseDClick(w.title_bar(), Qt.MouseButton.LeftButton, pos=QPoint(40, 10))
-    assert w.is_compact()
-    qtbot.mouseDClick(w.title_bar(), Qt.MouseButton.LeftButton, pos=QPoint(40, 10))
-    assert not w.is_compact()
-
-
-def test_buttons_emit_signals(make_widget, qtbot):
-    w = make_widget()
-    w.show()
-    with qtbot.waitSignal(w.refresh_requested, timeout=1000):
-        w.button("refresh").click()
-    with qtbot.waitSignal(w.settings_requested, timeout=1000):
-        w.button("settings").click()
-    with qtbot.waitSignal(w.hide_requested, timeout=1000):
-        w.button("close").click()
-    assert not w.isVisible()
-
-
-def test_range_switch(make_widget, sample_view, qtbot):
-    w = make_widget()
-    w.apply_view(sample_view)
-    assert w.range_days() == 30
-    with qtbot.waitSignal(w.range_changed, timeout=1000) as blocker:
-        w.button("range7").click()
-    assert blocker.args == [7]
-    assert w.range_days() == 7
-    assert "DAILY TOKENS · LAST 7 DAYS" in w.texts()
-
-
-def test_state_roundtrip(make_widget, tmp_home):
-    state = paths.state_path()
-    w = make_widget(state_file=state)
-    w.move(100, 200)
-    w.set_compact(True)
-    w.set_pinned(True)
-    w.save_state()
-    saved = json.loads(state.read_text(encoding="utf-8"))
-    assert saved == {"x": 100, "y": 200, "compact": True, "pinned": True, "range_days": 30}
-
-    w2 = make_widget(state_file=state)
-    w2.restore_state()
-    assert w2.is_compact() and w2.is_pinned()
-    assert (w2.x(), w2.y()) == (100, 200)
-
-
-def test_state_saved_on_toggle(make_widget, tmp_home):
-    state = paths.state_path()
-    w = make_widget(state_file=state)
-    w.set_compact(True)
-    assert json.loads(state.read_text(encoding="utf-8"))["compact"] is True
-
-
-def test_state_offscreen_is_clamped(make_widget, tmp_home):
-    state = paths.state_path()
-    state.write_text(json.dumps({"x": -5000, "y": -5000, "compact": False, "pinned": False, "range_days": 7}))
-    w = make_widget(state_file=state)
-    w.restore_state()
-    screen = QGuiApplication.primaryScreen().availableGeometry()
-    assert screen.contains(w.frameGeometry())
-    assert w.range_days() == 7
-
-
-@pytest.mark.parametrize("text", ["not json", "[]", '{"x": "a", "compact": 3, "range_days": 12}'])
-def test_invalid_state_uses_defaults(make_widget, tmp_home, text):
-    state = paths.state_path()
-    state.write_text(text)
-    w = make_widget(state_file=state)
-    w.restore_state()
-    assert not w.is_compact() and not w.is_pinned() and w.range_days() == 30
-    assert QGuiApplication.primaryScreen().availableGeometry().contains(w.frameGeometry())
-
-
-def test_no_state_file_means_no_writes(make_widget, tmp_home):
-    w = make_widget()
-    w.set_compact(True)
-    w.show()
-    w.hide()
-    assert not paths.state_path().exists()
-
-
-# --- chart --------------------------------------------------------------------------------------
-
-
-def test_chart_tooltip_backfilled_day(qtbot):
-    c = TokenChart()
-    qtbot.addWidget(c)
-    c.set_days([DailyTokens(D, {"Opus": 5}, None)])
-    assert c.tooltip_for(0) == "Tue Dec 22: 5"
-    assert "Cache read" not in c.tooltip_for(0)
-
-
-def test_chart_tooltip_with_types(qtbot):
-    c = TokenChart()
-    qtbot.addWidget(c)
-    by_type = {"input": 1200, "output": 300, "cache_read": 4_500_000, "cache_write": 0}
-    c.set_days([DailyTokens(date(2026, 12, 7), {"Opus": 4_000_000, "Haiku": 501_500}, by_type)])
-    assert c.tooltip_for(0).splitlines() == [
-        "Mon Dec 7: 4.5M",
-        "Input: 1.2K",
-        "Output: 300",
-        "Cache read: 4.5M",
-        "Cache write: 0",
-    ]
-
-
-def test_chart_bar_at_and_legend(qtbot):
-    c = TokenChart()
-    qtbot.addWidget(c)
-    c.resize(300, 140)
-    days = [DailyTokens(D - timedelta(days=2 - i), {"Opus": 10, "Haiku": 0, "Sonnet": 5 * i}, None) for i in range(3)]
-    c.set_days(days)
-    assert c.bar_at(5) is days[0]
-    assert c.bar_at(150) is days[1]
-    assert c.bar_at(295) is days[2]
-    assert c.bar_at(-1) is None and c.bar_at(300) is None
-    assert c.legend_families() == ["Opus", "Sonnet"]
-
-
-def test_chart_empty(qtbot):
-    c = TokenChart()
-    qtbot.addWidget(c)
-    c.set_days([])
-    assert c.bar_at(10) is None
-    assert c.legend_families() == []
-    c.grab()  # paints without error
-
 
 # --- tray ---------------------------------------------------------------------------------------
 
 
 def test_tray_menu(qtbot):
     enabled = {"on": True}
-    tray = UsageTray(autostart_enabled=lambda: enabled["on"])
+    tray = UsageTray(on_top=lambda: True, autostart_enabled=lambda: enabled["on"])
     menu = tray.contextMenu()
-    assert [a.text() for a in menu.actions() if not a.isSeparator()] == ["Show", "Refresh", "Start at login", "Quit"]
+    assert [a.text() for a in menu.actions() if not a.isSeparator()] == [
+        "Show",
+        "On top of windows",
+        "Refresh",
+        "Start at login",
+        "Quit",
+    ]
     login = tray.action("Start at login")
     tray.sync_autostart()
     assert login.isCheckable() and login.isChecked()
@@ -557,51 +152,6 @@ def test_main_logs_startup_failure(tmp_home, monkeypatch, caplog):
     assert "The widget failed" in caplog.text and "cannot start" in caplog.text
 
 
-# --- fix round 1 --------------------------------------------------------------------------------
-
-
-def _first_screen_area():
-    return QGuiApplication.screens()[0].availableGeometry()
-
-
-def test_state_past_right_edge_is_nudged_inside(make_widget, tmp_home):
-    area = _first_screen_area()
-    state = paths.state_path()
-    x = area.right() + 1 - 340 + 10  # 10 px past the right edge
-    y = area.top() + 50
-    state.write_text(json.dumps({"x": x, "y": y, "compact": False, "pinned": False, "range_days": 30}))
-    w = make_widget(state_file=state)
-    w.restore_state()
-    assert (w.x(), w.y()) == (area.right() + 1 - w.width(), y)
-    assert area.contains(w.frameGeometry())
-
-
-def test_window_growing_near_bottom_moves_up(make_widget, tmp_home, sample_view):
-    area = _first_screen_area()
-    state = paths.state_path()
-    probe = make_widget()
-    empty_height = probe.height()
-    y = area.bottom() + 1 - empty_height  # flush with the bottom at the empty-view height
-    state.write_text(json.dumps({"x": area.left() + 20, "y": y, "compact": False, "pinned": False, "range_days": 30}))
-    w = make_widget(state_file=state)
-    w.restore_state()
-    assert w.y() == y
-    w.apply_view(sample_view)
-    assert w.height() > empty_height
-    assert area.contains(w.frameGeometry())
-    assert w.x() == area.left() + 20
-
-
-def test_huge_state_numbers_use_default_position(make_widget, tmp_home):
-    state = paths.state_path()
-    state.write_text(json.dumps({"x": 10**20, "y": 0, "compact": True}))
-    w = make_widget(state_file=state)
-    w.restore_state()
-    area = QGuiApplication.primaryScreen().availableGeometry()
-    assert area.contains(w.frameGeometry())
-    assert w.is_compact()
-
-
 def test_open_settings_falls_back_to_notepad(tmp_home, caplog):
     def no_association(path):
         raise OSError(1155, "No application is associated with the specified file")
@@ -704,16 +254,6 @@ def test_startup_error_falls_back_to_win32_when_qt_fails(monkeypatch):
     assert fallback == ["reason"]
 
 
-def test_refresh_failure_shows_in_footer_until_next_view(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    w.show_refresh_error("Couldn't refresh — see widget.log")
-    assert w.footer_texts()[0] == "Couldn't refresh — see widget.log"
-    assert w.footer_dot_color() == "#e5645a"
-    w.apply_view(sample_view)
-    assert w.footer_texts()[0] == sample_view.footer_limits
-
-
 def test_server_name_is_per_user(monkeypatch):
     monkeypatch.setattr(widget_cli.getpass, "getuser", lambda: "alice")
     alice = widget_cli.server_name()
@@ -733,62 +273,6 @@ def test_server_name_is_safe_for_a_pipe(monkeypatch):
 # --- appearance ---------------------------------------------------------------------------------
 
 
-class _FakeBlur:
-    def __init__(self):
-        self.calls: list[tuple[int, bool]] = []
-
-    def __call__(self, hwnd: int, on: bool) -> bool:
-        self.calls.append((hwnd, on))
-        return True
-
-
-def test_widget_is_opaque_by_default(make_widget):
-    w = make_widget()
-    assert w.background_color().alpha() == 255
-    assert w.opacity() == 1.0
-
-
-def test_opacity_sets_background_and_tile_alpha_but_not_text(make_widget, sample_view):
-    w = make_widget()
-    w.apply_view(sample_view)
-    w.set_appearance(opacity=0.5, blur=False)
-    assert w.opacity() == 0.5
-    assert w.background_color().alpha() == 128
-    assert "rgba(35, 35, 40, 128)" in w.styleSheet()  # tiles
-    assert w.windowOpacity() == 1.0  # text and bars stay solid
-
-
-def test_blur_is_applied_to_the_native_window(make_widget, qtbot):
-    blur = _FakeBlur()
-    w = make_widget(blur_setter=blur)
-    w.show()
-    qtbot.waitExposed(w)
-    w.set_appearance(opacity=0.6, blur=True)
-    assert blur.calls[-1] == (int(w.winId()), True)
-    w.set_appearance(opacity=0.6, blur=False)
-    assert blur.calls[-1] == (int(w.winId()), False)
-
-
-def test_blur_is_reapplied_after_pinning_recreates_the_window(make_widget, qtbot):
-    blur = _FakeBlur()
-    w = make_widget(blur_setter=blur)
-    w.show()
-    qtbot.waitExposed(w)
-    w.set_appearance(opacity=0.6, blur=True)
-    blur.calls.clear()
-    w.set_pinned(True)
-    assert (int(w.winId()), True) in blur.calls
-
-
-def test_blur_off_never_touches_a_window_that_never_had_it(make_widget, qtbot):
-    blur = _FakeBlur()
-    w = make_widget(blur_setter=blur)
-    w.show()
-    qtbot.waitExposed(w)
-    w.set_pinned(True)
-    assert blur.calls == []
-
-
 def test_config_watcher_reports_saved_appearance(qtbot, tmp_home):
     from claude_usage.config import load_config
 
@@ -796,14 +280,14 @@ def test_config_watcher_reports_saved_appearance(qtbot, tmp_home):
     watcher = widget_cli.ConfigWatcher(paths.config_path(), debounce_ms=50)
     path = paths.config_path()
     with qtbot.waitSignal(watcher.changed, timeout=3000) as blocker:
-        path.write_text(path.read_text(encoding="utf-8").replace("opacity = 1.0", "opacity = 0.6"), encoding="utf-8")
-    assert blocker.args[0].opacity == 0.6
+        path.write_text(path.read_text(encoding="utf-8").replace("opacity = 0.6", "opacity = 0.8"), encoding="utf-8")
+    assert blocker.args[0].opacity == 0.8
     # Editors often save by replacing the file; the watcher must keep following the path.
     replacement = path.with_suffix(".tmp")
-    replacement.write_text(path.read_text(encoding="utf-8").replace("blur = false", "blur = true"), encoding="utf-8")
+    replacement.write_text(path.read_text(encoding="utf-8").replace("blur = true", "blur = false"), encoding="utf-8")
     with qtbot.waitSignal(watcher.changed, timeout=3000) as blocker:
         _replace_with_retry(replacement, path)
-    assert blocker.args[0].blur is True
+    assert blocker.args[0].blur is False
 
 
 def _replace_with_retry(src, dst):
@@ -815,14 +299,6 @@ def _replace_with_retry(src, dst):
         except PermissionError:
             time.sleep(0.05)
     src.replace(dst)
-
-
-def test_run_wires_config_changes_to_the_widget():
-    import inspect
-
-    source = inspect.getsource(widget_cli._run)
-    assert "ConfigWatcher" in source
-    assert "set_appearance" in source
 
 
 def test_config_watcher_ignores_other_files_in_the_folder(qtbot, tmp_home):
@@ -841,3 +317,61 @@ def test_config_watcher_skips_a_save_with_a_typo(qtbot, tmp_home):
     watcher = widget_cli.ConfigWatcher(paths.config_path(), debounce_ms=50)
     with qtbot.assertNotEmitted(watcher.changed, wait=500):
         paths.config_path().write_text("opacity = = 0.5\n", encoding="utf-8")
+
+
+# --- everything together ------------------------------------------------------------------------
+
+
+def test_run_connects_everything(qtbot, tmp_home, claude_dir, monkeypatch):
+    """The real wiring, with an event loop that ends at once."""
+    from PySide6.QtWidgets import QApplication
+
+    from claude_usage.service import UsageService
+    from claude_usage.ui.controller import StripController
+    from claude_usage.ui.state import Theme, load_state
+
+    name = f"claude-usage-test-{uuid.uuid4().hex}"
+    monkeypatch.setattr(widget_cli, "server_name", lambda: name)
+    monkeypatch.setattr("claude_usage.limits_api.poll", lambda *args: [])
+    tmp_home.mkdir(exist_ok=True)
+    (tmp_home / "config.toml").write_text("backup_source = false\nopacity = 0.3\nblur = false\n", encoding="utf-8")
+    made = {}
+    for cls in (UsageService, StripController):
+        real = cls.__init__
+
+        def init(self, *args, _real=real, _name=cls.__name__, **kwargs):
+            _real(self, *args, **kwargs)
+            made[_name] = self
+
+        monkeypatch.setattr(cls, "__init__", init)
+
+    def run():
+        controller, service = made["StripController"], made["UsageService"]
+        strip = controller.strip
+        assert strip.isVisible()
+        assert (strip.opacity, strip.backing.wanted) == (0.3, False)
+        assert [p.gadget for p in strip.layout_.places] == ["five_hour", "seven_day", "today", "days"]
+        controller._chosen("theme", Theme.LIGHT)
+        assert load_state(paths.state_path()).theme is Theme.LIGHT
+        service.refresh_failed.emit("Couldn't refresh")
+        assert controller._view.refresh_error == "Couldn't refresh"
+        service._rebuild()
+        assert controller._view.refresh_error is None
+        return 7
+
+    monkeypatch.setattr(QApplication, "exec", lambda *args: run())
+    assert widget_cli._run() == 7
+    made["UsageService"].stop()
+    assert not made["StripController"].strip.isVisible()
+
+
+def test_tray_brings_a_strip_behind_windows_back(qtbot):
+    on_top = {"on": False}
+    tray = UsageTray(autostart_enabled=lambda: False, on_top=lambda: on_top["on"])
+    item = tray.action("On top of windows")
+    assert not item.isChecked()
+    with qtbot.waitSignal(tray.on_top_toggled) as asked:
+        item.trigger()
+    assert asked.args == [True]
+    tray.contextMenu().aboutToShow.emit()  # it shows how things are, not what was clicked
+    assert not item.isChecked()

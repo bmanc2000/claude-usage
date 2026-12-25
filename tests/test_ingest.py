@@ -12,7 +12,7 @@ import pytest
 from claude_usage import ingest
 from claude_usage.ingest import ingest_all, ingest_file, load_backfill, parse_line
 from claude_usage.paths import long_path
-from claude_usage.store import daily_tokens, get_ingest_state
+from claude_usage.store import get_ingest_state, usage_by_day
 
 FIX = Path(__file__).parent / "fixtures"
 D = date(2026, 12, 14)
@@ -35,6 +35,11 @@ def line(**kwargs):
 
 def data(*lines):
     return "".join(f"{x}\n" for x in lines).encode()
+
+
+def backfilled(conn, *days):
+    """Tokens per day that come from the backfill."""
+    return [sum(d.backfill.values()) for day in days for d in usage_by_day(conn, day, day)]
 
 
 def rows(conn):
@@ -67,6 +72,28 @@ def test_parse_line_missing_or_null_counts_are_zero():
     rec["message"]["usage"] = {"input_tokens": None, "output_tokens": 5, "cache_read_input_tokens": "7"}
     m = parse_line(json.dumps(rec), "p")
     assert (m.input_tokens, m.output_tokens, m.cache_read_tokens, m.cache_write_tokens) == (0, 5, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ({}, (None, None)),
+        ({"cache_creation": {"ephemeral_1h_input_tokens": 100}, "speed": "fast"}, (100, True)),
+        ({"cache_creation": {"ephemeral_1h_input_tokens": 0}, "speed": "standard"}, (0, False)),
+        ({"cache_creation": {"ephemeral_1h_input_tokens": 107041}}, (107040, None)),  # at most all of the writes
+        ({"cache_creation": {"ephemeral_1h_input_tokens": "5"}, "speed": 1}, (None, None)),
+        ({"cache_creation": {"ephemeral_1h_input_tokens": -1}, "speed": None}, (None, None)),
+        ({"cache_creation": {"ephemeral_1h_input_tokens": True}, "speed": ["fast"]}, (None, None)),
+        ({"cache_creation": {}, "speed": {}}, (None, None)),
+        ({"cache_creation": [1]}, (None, None)),
+    ],
+)
+def test_parse_line_cost_details(extra, expected):
+    rec = record()
+    rec["message"]["usage"] |= extra
+    m = parse_line(json.dumps(rec), "p")
+    assert (m.cache_write_1h_tokens, m.fast) == expected
+    assert m.cache_write_tokens == 107040
 
 
 @pytest.mark.parametrize(
@@ -221,9 +248,7 @@ def test_ingest_long_path(conn, claude_dir):
 
 def test_backfill_matches_stats_total(conn):
     assert load_backfill(conn, FIX / "stats_cache.json") == 2
-    d = daily_tokens(conn, D, D)[0]
-    assert sum(d.by_family.values()) == 12611159
-    assert d.by_type is None
+    assert backfilled(conn, D) == [12611159]
 
 
 def test_backfill_missing_or_bad_file_keeps_existing_rows(conn, tmp_path):
@@ -233,7 +258,7 @@ def test_backfill_missing_or_bad_file_keeps_existing_rows(conn, tmp_path):
     for content in (b"{bad", b"\xff", b"[]", b'{"dailyModelTokens": 5}'):
         bad.write_bytes(content)
         assert load_backfill(conn, bad) == 0
-    assert sum(daily_tokens(conn, D, D)[0].by_family.values()) == 12611159
+    assert backfilled(conn, D) == [12611159]
 
 
 def test_backfill_keeps_days_the_cache_dropped(conn, tmp_path):
@@ -247,8 +272,7 @@ def test_backfill_keeps_days_the_cache_dropped(conn, tmp_path):
     load_backfill(conn, cache)
     write([("2026-12-02", 7)])
     load_backfill(conn, cache)
-    first, second = daily_tokens(conn, date(2026, 12, 1), date(2026, 12, 2), tz=UTC)
-    assert (first.by_family["Opus"], second.by_family["Opus"]) == (5, 7)
+    assert backfilled(conn, date(2026, 12, 1), date(2026, 12, 2)) == [5, 7]
 
 
 def test_backfill_skips_malformed_entries(conn, tmp_path):
@@ -262,4 +286,4 @@ def test_backfill_skips_malformed_entries(conn, tmp_path):
     stats = tmp_path / "stats.json"
     stats.write_text(json.dumps({"dailyModelTokens": entries}))
     assert load_backfill(conn, stats) == 1
-    assert sum(daily_tokens(conn, D, D)[0].by_family.values()) == 7
+    assert backfilled(conn, D) == [7]

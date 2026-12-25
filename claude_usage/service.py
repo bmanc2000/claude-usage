@@ -27,7 +27,7 @@ _BACKUP_CHECK_S = 60
 CORE_WINDOWS = ("five_hour", "seven_day")
 _REDRAW_S = 30
 _STOP_WAIT_MS = 5000
-_REBUILD_FAILURES_SHOWN = 3  # failed redraws in a row before the footer says so
+_REBUILD_FAILURES_SHOWN = 3  # failed redraws in a row before the widget says so
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ class UsageService(QObject):
     """Schedules ingest, backup polling and redraws. Use it from one thread, normally the UI's."""
 
     view_changed = Signal(object)  # WidgetView
-    refresh_failed = Signal(str)  # footer text, after several failed redraws in a row
+    refresh_failed = Signal(str)  # what to tell the user, after several failed redraws in a row
 
     def __init__(
         self,
@@ -100,7 +100,6 @@ class UsageService(QObject):
         self._in_flight: set[str] = set()
         self._stopped = False
         self._plan: str | None = None
-        self._range_days = 30
         self._last_ingest: datetime | None = None
         # Kept here too because an attempt that fails on the database is never recorded there.
         self._last_backup_start: datetime | None = None
@@ -150,11 +149,6 @@ class UsageService(QObject):
         self._start_ingest()
         if self._cfg.backup_source:
             self._start_backup()
-
-    def set_range(self, days: int) -> None:
-        """Set how many days the chart covers (7, 30 or 90) and redraw."""
-        self._range_days = days
-        self._rebuild()
 
     def _read_plan(self) -> str | None:
         try:
@@ -225,7 +219,6 @@ class UsageService(QObject):
                     self._clock(),
                     self._cfg,
                     self._plan,
-                    self._range_days,
                     last_ingest=self._last_ingest,
                     last_poll=self._last_poll,
                 )

@@ -514,6 +514,22 @@ The final review (most capable model) returned "With fixes". One fix pass covers
 
 - [x] **Step 1:** Install Task in both workflows with `uv tool install go-task-bin` (added to `GITHUB_PATH`) instead of `arduino/setup-task`; Dependabot no longer tracks `arduino/*`; architecture doc updated. Verified by a green Lint-Test-Build run.
 
+### Task 20 (added 2026-12-24, user request): winfo's look, cache-aware tokens, estimated costs
+
+Approved from [the mockup](mockup/winfo-style.html). User's decisions: designs in the order Sliver, Panels, Dials, Wide; dollars, called "Estimated cost"; bars white, then amber from 60%, red from 85%; dock to any edge and slide to any position along it.
+
+- [x] **Step 1: Mockup, spec, architecture and plan.**
+- [x] **Step 2: Data**: schema version 3 (1-hour cache writes, fast mode), `pricing.py`, usage by token type and cost in the view model.
+- [x] **Step 3: Platform**: `placement.py` with sliding along edges, `win32/`, glass, theme, displays, `StripState`.
+- [x] **Step 4: Sliver**: strip, toolbar, menu, flyouts, controller; replaces the old window; checked on the real desktop.
+- [x] **Step 5: Panels.**
+- [x] **Step 6: Dials.**
+- [x] **Step 7: Wide.**
+- [x] **Step 8: Remove what is no longer used** (`ui/widget.py`, `ui/chart.py`, `winblur.py`), README, CLAUDE.md, release notes.
+- [x] **Step 9: Independent review**, fixes, full suite. *(No blockers. Four minor findings, all fixed: a tray item to bring back a strip behind windows, model ids of cloud platforms, a huge number in `state.json`, a covering index.)*
+- [ ] **Step 10: Check by hand**: hiding behind a full-screen app, the menu closing on a click in another app, dragging between displays with different scaling.
+- [ ] **Step 11: Release.**
+
 ### Later (not scheduled)
 
 - [ ] **Update available note**: the widget checks the latest GitHub release now and then and, when it is newer than the installed version, says so in the footer with the one-line update command. No automatic install. (User asked to keep this for later, 2026-12-24.)
