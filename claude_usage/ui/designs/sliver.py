@@ -19,7 +19,7 @@ _SIDE = 6  # between the gadgets and the long sides
 _INNER = 52
 _DAYS = 14
 _LIMIT_WIDTH, _TODAY_WIDTH, _DAYS_WIDTH = 72, 124, 100  # when flat
-_DOT_ROOM = 8  # that the dot of a stale limit takes from the text before it
+_DOT_ROOM = 8  # that the dot of a stale limit takes from the text before it: 6 px and a gap of 2
 
 
 class Sliver:
@@ -69,7 +69,7 @@ def _limit(row: LimitRow, view: WidgetView) -> Drawing:
     reset = parts.fitting(parts.short_resets(row, view.now), _INNER - (_DOT_ROOM if dated else 0), 10)
     shapes = [*_limit_head(row, _INNER), Text(0, 35, reset, "dim", 10)]
     if dated:
-        shapes.append(parts.stale_dot(48, 31.5))
+        shapes.append(parts.stale_dot(_INNER - 3, 31.5))
     return Drawing(_INNER, 37, tuple(shapes))
 
 
@@ -83,7 +83,7 @@ def _limit_flat(row: LimitRow, view: WidgetView) -> Drawing:
     else:
         shapes.append(Text(0, 37, reset, "dim", 10))
     if dated:
-        shapes.append(parts.stale_dot(_LIMIT_WIDTH - 4, 46.5))
+        shapes.append(parts.stale_dot(_LIMIT_WIDTH - 3, 46.5))
     return Drawing(_LIMIT_WIDTH, _INNER, tuple(shapes))
 
 
