@@ -348,7 +348,7 @@ task bump-version:dev-to-nextdev
 task bump-version:dev-to-prod
 ```
 
-Note - if you get any errors with the manual version management, directly reset the values in [`.bumpversion.toml`](.bumpversion.toml), [`hatch_dynamic_version.py`](hatch_dynamic_version.py) and [`claude_usage/version.py`](claude_usage/version.py).
+Note - if you get any errors with the manual version management, directly reset the values in [`.bumpversion.toml`](.bumpversion.toml), [`manage_versions.py`](manage_versions.py) and [`claude_usage/version.py`](claude_usage/version.py).
 
 ## Authors
 
@@ -357,3 +357,9 @@ Note - if you get any errors with the manual version management, directly reset 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+The widget is drawn with [Qt](https://www.qt.io/) through [PySide6](https://doc.qt.io/qtforpython-6/) (Qt for Python),
+which is used under the [GNU LGPL v3](https://www.gnu.org/licenses/lgpl-3.0.html). It is not part of this repository or
+of the wheel: uv downloads the unmodified `pyside6-essentials` and `shiboken6` packages from PyPI when claude-usage is
+installed. They stay separate packages that you can replace with another build. Their source is at
+[code.qt.io](https://code.qt.io/cgit/pyside/pyside-setup.git/).

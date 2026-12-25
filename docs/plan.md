@@ -474,7 +474,7 @@ The final review (most capable model) returned "With fixes". One fix pass covers
   - [x] Single-instance server name is per Windows user.
   - [x] Start at login's PowerShell call has a timeout; a timeout is reported as a failure.
   - [x] `Taskfile.yaml` no longer needs a `python3` on PATH.
-- [x] **Step 3: No work-context references**: CI workflows use public actions only (lint/test/build on Windows; release builds the wheel and attaches it to a GitHub Release); Dependabot covers only public actions and uv; private package index and feature-branch artifact machinery removed; `.cookiecutter.json` deleted; `pyproject.toml`, README, CLAUDE.md and docs scrubbed of work names, links, emails and personal paths. MIT `LICENSE` added (owner's choice).
+- [x] **Step 3: No work-context references**: CI workflows use public actions only (lint/test/build on Windows; release builds the wheel and attaches it to a GitHub Release); Dependabot covers only public actions and uv; feature-branch artifact machinery removed; `.cookiecutter.json` deleted; `pyproject.toml`, README, CLAUDE.md and docs scrubbed of work names, links, emails and personal paths. MIT `LICENSE` added (owner's choice).
 - [x] **Step 4: Usable by any user**: README install from `github.com/bmanc2000/claude-usage` for any Windows user with Claude Code; no personal paths or accounts in code, tests or docs.
 - [x] **Step 5: Review** of this task; full suite and pre-commit pass. *(Review found a model-row bug with polls under 60 s apart, fixed with an end-to-end test; re-review clean. The startup-time test allows 1 s on CI runners.)*
 - [x] **Step 6: Publish** to `github.com/bmanc2000/claude-usage`: public, no collaborators, one fresh commit authored with the GitHub noreply address, MIT license.

@@ -6,7 +6,7 @@ Status: draft for approval · 2026-12-23. See [spec.md](spec.md) for what and wh
 
 The repo was started from a uv + Taskfile cookiecutter template. Everything the template provides is kept as generated unless listed under "Changes to the template output" below.
 
-- Python 3.14 (`requires-python = ">=3.14,<3.99"`), managed with uv. Build backend: hatchling (`hatchling>=1.33`) with `hatch_dynamic_version.py`. Versioning: bump-my-version (`.bumpversion.toml`), starting at `1.0.0-dev0`. Dev tools are in `[dependency-groups]` (PEP 735).
+- Python 3.14 (`requires-python = ">=3.14,<3.99"`), managed with uv. Build backend: hatchling (`hatchling>=1.33`) with `manage_versions.py`. Versioning: bump-my-version (`.bumpversion.toml`), starting at `1.0.0-dev0`. Dev tools are in `[dependency-groups]` (PEP 735).
 - Code style: current 3.14 idioms. Annotations are evaluated lazily (PEP 649/749), so imports used only in annotations sit under `if TYPE_CHECKING:` and no module needs `from __future__ import annotations`. Type aliases use the `type` statement (PEP 695); value types are `@dataclass(frozen=True, slots=True)`; Qt method overrides carry `@typing.override`.
 - Tasks: the template's `Taskfile.yaml` (`task dependencies`, `task lint`, `task format`, `task tidy`, `task test`, `task build`, version bumps). Added: `task run` (start the widget from the repo), `task install` (`uv tool install --reinstall .`), `task check-api` (see Testing).
 - Lint and format: ruff with the template's settings (line length 120), `target-version = "py314"`, and these rule families on top of the template's `E W F I B C4 UP`: `RUF`, `SIM`, `PTH`, `PIE`, `DTZ`, `FURB`, `PERF`, `TC`. The exceptions kept on purpose are listed in `CLAUDE.md`. pre-commit with the template's hooks.
@@ -74,7 +74,7 @@ claude-usage/
 │   ├── images/              # README pictures, made with scripts/render.py
 │   └── mockup/
 ├── scripts/                 # install.ps1, release_notes.py, render.py (a design with sample data to PNG)
-├── pyproject.toml, uv.lock, Taskfile.yaml, hatch_dynamic_version.py
+├── pyproject.toml, uv.lock, Taskfile.yaml, manage_versions.py
 ├── .bumpversion.toml, .pre-commit-config.yaml, .gitignore
 ├── README.md, RELEASE_NOTES.md, CLAUDE.md, LICENSE
 └── .github/ (dependabot.yml, workflows/lint-test-build.yml, workflows/release.yml)
@@ -88,7 +88,7 @@ claude-usage/
 - Add `[project.gui-scripts]` for the widget.
 - Add the three Taskfile tasks named above.
 - Add `CLAUDE.md` working notes.
-- The template's publishing workflows, its feature-branch versioning and its private package index options are removed. CI uses public actions only (see CI and releases).
+- The template's publishing workflows and its feature-branch versioning are removed. CI uses public actions only (see CI and releases).
 - `.cookiecutter.json` is removed, and the MIT `LICENSE` added.
 
 ## Settings (`config.py`)
