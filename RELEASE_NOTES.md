@@ -1,5 +1,9 @@
 # 1.0.5-dev0
 
+## Changed
+- The README names the license of Qt (LGPL v3), which the widget uses through PySide6
+- `hatch_dynamic_version.py` is now `manage_versions.py`
+
 # 1.0.4
 
 ## Added
