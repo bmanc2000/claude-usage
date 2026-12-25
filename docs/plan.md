@@ -528,7 +528,7 @@ Approved from [the mockup](mockup/winfo-style.html). User's decisions: designs i
 - [x] **Step 8: Remove what is no longer used** (`ui/widget.py`, `ui/chart.py`, `winblur.py`), README, CLAUDE.md, release notes.
 - [x] **Step 9: Independent review**, fixes, full suite. *(No blockers. Four minor findings, all fixed: a tray item to bring back a strip behind windows, model ids of cloud platforms, a huge number in `state.json`, a covering index.)*
 - [ ] **Step 10: Check by hand**: hiding behind a full-screen app, the menu closing on a click in another app, dragging between displays with different scaling.
-- [ ] **Step 11: Release.**
+- [x] **Step 11: Release 1.0.4.**
 
 ### Later (not scheduled)
 

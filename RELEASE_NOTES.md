@@ -1,4 +1,4 @@
-# 1.0.4-dev0
+# 1.0.4
 
 ## Added
 - Four designs: Sliver, Panels, Dials and Wide, in a dark and a light theme
